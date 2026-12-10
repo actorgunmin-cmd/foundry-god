@@ -318,6 +318,143 @@ function _draw3DMonitorBody(ctx, x, y, w, h, accent, isBusy) {
   ctx.restore();
 }
 
+// ── POV monitor work panes, one per tool subtype (driven by agent.activity.kind) ──
+// Used by the command deck DEMO relay and by any agent that reports activity.kind.
+function _paneBase(ctx, x, y, w, h, title, accent) {
+  ctx.fillStyle = '#0b1324';
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+  ctx.fillRect(x, y, w, 11);
+  ctx.fillStyle = accent;
+  ctx.fillRect(x + 5, y + 4, 4, 4);
+  ctx.fillStyle = '#CBD5E1';
+  ctx.font = 'bold 6.4px "JetBrains Mono", monospace';
+  ctx.fillText(title, x + 13, y + 8.2);
+}
+function _bar(ctx, x, y, w, h, pct, col) {
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = col;
+  ctx.fillRect(x, y, Math.max(1, Math.round(w * Math.min(1, pct))), h);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+  ctx.fillRect(x, y, Math.max(1, Math.round(w * Math.min(1, pct))), 1);
+}
+const POV_WORK_PANES = {
+  install(ctx, x, y, w, h, t) {
+    _paneBase(ctx, x, y, w, h, 'PACKAGES · npm install', '#38BDF8');
+    const pk = ['three@0.170.0', 'zod@3.23.8', 'esbuild@0.24.0'];
+    pk.forEach((p, i) => {
+      const ry = y + 18 + i * 11;
+      const pct = Math.min(1, ((t * 0.55 + i * 0.27) % 1.3));
+      ctx.fillStyle = pct >= 1 ? '#4ADE80' : '#7DD3FC';
+      ctx.font = 'bold 6.6px "JetBrains Mono", monospace';
+      ctx.fillText(`${pct >= 1 ? '✓' : '↓'} ${p}`, x + 6, ry + 5);
+      _bar(ctx, x + w * 0.5, ry, w * 0.46, 5, pct, pct >= 1 ? '#22C55E' : '#38BDF8');
+    });
+  },
+  build(ctx, x, y, w, h, t) {
+    _paneBase(ctx, x, y, w, h, 'BUILD · npm run build', '#F59E0B');
+    const st = ['compile', 'bundle', 'minify', 'emit'];
+    const cur = Math.floor(t * 1.2) % 5;
+    const bw = (w - 12 - 3 * 6) / 4;
+    st.forEach((name, i) => {
+      const bx = x + 6 + i * (bw + 6), by = y + 18;
+      const done = i < cur;
+      ctx.fillStyle = done ? '#B45309' : i === cur ? '#78350F' : '#1e293b';
+      ctx.fillRect(bx, by, bw, 14);
+      if (i === cur) _bar(ctx, bx, by + 12, bw, 2, (t * 1.2) % 1, '#FDE68A');
+      ctx.fillStyle = done ? '#FEF3C7' : '#94A3B8';
+      ctx.font = 'bold 6.2px "JetBrains Mono", monospace';
+      ctx.fillText(`${done ? '✓ ' : ''}${name}`, bx + 4, by + 9);
+    });
+    ctx.fillStyle = '#FDE68A';
+    ctx.font = 'bold 6.6px "JetBrains Mono", monospace';
+    ctx.fillText(cur >= 4 ? '✓ 번들 412 KB  · 2.4s' : `▸ ${st[cur]} …`, x + 6, y + h - 6);
+  },
+  test(ctx, x, y, w, h, t) {
+    _paneBase(ctx, x, y, w, h, 'TESTS · --reporter dot', '#4ADE80');
+    const total = 48, shown = Math.min(total, Math.floor((t * 14) % 70));
+    for (let i = 0; i < total; i++) {
+      const cx = x + 8 + (i % 16) * ((w - 16) / 16), cy = y + 18 + Math.floor(i / 16) * 8;
+      ctx.fillStyle = i < shown ? '#22C55E' : '#1e293b';
+      ctx.fillRect(Math.round(cx), cy, 5, 5);
+    }
+    ctx.fillStyle = shown >= total ? '#4ADE80' : '#E2E8F0';
+    ctx.font = 'bold 6.8px "JetBrains Mono", monospace';
+    ctx.fillText(`PASS ${shown}/${total}  ·  FAIL 0`, x + 6, y + h - 6);
+  },
+  git(ctx, x, y, w, h, t) {
+    _paneBase(ctx, x, y, w, h, 'GIT · main', '#F472B6');
+    const ly = y + 24;
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(x + 10, ly - 1, w - 20, 2);
+    ctx.fillStyle = '#9D174D';
+    ctx.fillRect(x + w * 0.45, ly + 9, w * 0.4, 2);
+    const nodes = 6, lit = Math.floor(t * 1.5) % (nodes + 2);
+    for (let i = 0; i < nodes; i++) {
+      const nx = x + 14 + i * ((w - 28) / (nodes - 1));
+      ctx.fillStyle = i < lit ? '#F472B6' : '#475569';
+      ctx.beginPath(); ctx.arc(nx, ly, 3.4, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = '#FBCFE8';
+    ctx.font = 'bold 6.6px "JetBrains Mono", monospace';
+    ctx.fillText(lit > nodes ? '✓ pushed  main → origin/main' : '▸ git push origin main …', x + 6, y + h - 6);
+  },
+  search(ctx, x, y, w, h, t, theme, detail) {
+    _paneBase(ctx, x, y, w, h, 'SEARCH · ripgrep', '#A78BFA');
+    ctx.fillStyle = '#1e1b4b';
+    ctx.fillRect(x + 6, y + 14, w - 12, 10);
+    ctx.fillStyle = '#DDD6FE';
+    ctx.font = 'bold 6.4px "JetBrains Mono", monospace';
+    const q = String(detail || 'rg "applyState"').slice(0, 44);
+    ctx.fillText(q + (Math.floor(t * 2) % 2 ? '▌' : ''), x + 9, y + 21);
+    const hits = ['상태 반영 모듈 · 일치 6건', '월드 동기화 모듈 · 일치 5건', 'POV 렌더 모듈 · 일치 3건'];
+    hits.forEach((line, i) => {
+      if (i > Math.floor(t * 2) % 4) return;
+      ctx.fillStyle = i === 0 ? '#FDE68A' : '#A5B4FC';
+      ctx.fillText(line, x + 9, y + 33 + i * 8);
+    });
+  },
+  edit(ctx, x, y, w, h, t) {
+    _paneBase(ctx, x, y, w, h, 'DIFF · 렌더 모듈', '#FB923C');
+    const lines = [
+      ['-', '  const drops = 58;', '#FCA5A5', 'rgba(239,68,68,0.16)'],
+      ['+', '  const drops = level * 48;', '#86EFAC', 'rgba(34,197,94,0.16)'],
+      ['+', '  drawSplash(ctx, sx, sy);', '#86EFAC', 'rgba(34,197,94,0.16)'],
+      [' ', '  ctx.restore();', '#94A3B8', null]
+    ];
+    const n = 1 + Math.floor(t * 1.6) % (lines.length + 1);
+    lines.slice(0, n).forEach(([sig, code, col, bg], i) => {
+      const ry = y + 14 + i * 8;
+      if (bg) { ctx.fillStyle = bg; ctx.fillRect(x + 4, ry, w - 8, 8); }
+      ctx.fillStyle = col;
+      ctx.font = 'bold 6.4px "JetBrains Mono", monospace';
+      ctx.fillText(`${sig} ${code}`, x + 8, ry + 6);
+    });
+  },
+  image(ctx, x, y, w, h, t) {
+    _paneBase(ctx, x, y, w, h, 'IMAGE REVIEW · 1080×1440', '#22D3EE');
+    const checks = ['겹침 없음', '잘림 없음', '대비 4.5:1 이상'];
+    checks.forEach((c, i) => {
+      const ok = i <= Math.floor(t * 1.4) % 4 - 1;
+      ctx.fillStyle = ok ? '#67E8F9' : '#64748B';
+      ctx.font = 'bold 6.8px "Pretendard", "JetBrains Mono", sans-serif';
+      ctx.fillText(`${ok ? '✓' : '○'} ${c}`, x + 8, y + 21 + i * 9);
+    });
+  },
+  dispatch(ctx, x, y, w, h, t) {
+    _paneBase(ctx, x, y, w, h, 'SUBAGENT · dispatch', '#FDBA74');
+    const p = (t * 0.6) % 1;
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(x + 12, y + 24, w - 24, 3);
+    ctx.fillStyle = '#FDBA74';
+    ctx.beginPath(); ctx.arc(x + 12 + (w - 24) * p, y + 25.5, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#FED7AA';
+    ctx.font = 'bold 6.6px "Pretendard", "JetBrains Mono", sans-serif';
+    ctx.fillText('부모 → 서브 · 테스트 픽스처 작성', x + 8, y + h - 6);
+  }
+};
+
 function renderFirstPerson(ctx, w, h, time, assets, agent) {
   const provider = agent?.provider || 'gemini';
   const theme = BRAND_THEMES[provider] || BRAND_THEMES.gemini;
@@ -465,8 +602,10 @@ function renderFirstPerson(ctx, w, h, time, assets, agent) {
     { prefix: 'STEP', text: actionDetail || (isError ? '실행 중 오류 발생 · 복구 대기' : isBusy ? '실시간 연산 스트림 처리 중...' : '다음 작업 명령 대기 중'), col: '#E2E8F0' },
     { prefix: 'STAT', text: `${statTxt}${Number.isFinite(agent?.contextPct) ? `  ·  CTX ${agent.contextPct}%` : ''}`, col: statCol }
   ];
+  const workKind = isBusy && POV_WORK_PANES[agent?.activity?.kind] ? agent.activity.kind : null;
+  if (workKind) rows.length = 3; // make room for the subtype work pane
   rows.forEach((r, idx) => {
-    const ry = my + 35 + idx * 24;
+    const ry = my + 35 + idx * (workKind ? 20 : 24);
     if (idx === 1 && isBusy) {
       ctx.fillStyle = 'rgba(212, 168, 83, 0.14)';
       ctx.fillRect(mx + 6, ry - 11, mw - 12, 18);
@@ -479,11 +618,12 @@ function renderFirstPerson(ctx, w, h, time, assets, agent) {
     ctx.fillText(_clipMissionText(ctx, r.text, mw - 54), mx + 40, ry);
   });
 
-  // Live animated terminal waveform / activity bar along monitor bottom
+  // Subtype work pane (install/build/test/git/search/edit/image) or the idle activity bar
   const barY = my + mh - 24;
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(mx + 8, barY, mw - 16, 14);
-  for (let i = 0; i < 22; i++) {
+  if (workKind) POV_WORK_PANES[workKind](ctx, mx + 8, my + 80, mw - 16, mh - 90, time, theme, actionDetail);
+  else ctx.fillStyle = '#0f172a';
+  if (!workKind) ctx.fillRect(mx + 8, barY, mw - 16, 14);
+  for (let i = 0; i < (workKind ? 0 : 22); i++) {
     const bh = isBusy ? (3 + Math.round((Math.sin(time * 7 + i * 0.65) * 0.5 + 0.5) * 9)) : 2;
     ctx.fillStyle = i % 3 === 0 ? '#E9BC70' : theme.primary;
     ctx.fillRect(mx + 12 + i * 10.5, barY + 12 - bh, 6.5, bh);

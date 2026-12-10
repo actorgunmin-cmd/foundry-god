@@ -87,14 +87,27 @@ export const TOKENS = {
   },
   glow: { 0: 0, 1: 6, 2: 12, 3: 22, 4: 36 }, // blur radius px (alpha 0.55)
 
+  // All faces are self-hosted (public/assets/fonts) under SIL OFL 1.1 — license texts in public/assets/fonts/OFL-*.txt.
+  // Galmuri11 and Pretendard both cover all 11,172 modern Hangul syllables (zero tofu).
   font: {
-    display: '"Press Start 2P", "Galmuri11", "Pretendard", "Malgun Gothic", monospace',
-    mono:    '"JetBrains Mono", "Pretendard", "Malgun Gothic", monospace',
-    body:    '"Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif'
+    display: '"Press Start 2P", "Galmuri11", "Pretendard", monospace',
+    pixel:   '"Galmuri11", "Pretendard", monospace',
+    mono:    '"JetBrains Mono", "Pretendard", monospace',
+    body:    '"Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif'
   },
   // Display (pixel) sizes are multiples of 8 → integer glyph scale. Body is a 1.2-ish ramp.
   fontSize: { px8: 8, px16: 16, px24: 24, xs: 10, sm: 11, md: 12, lg: 14, xl: 16, xxl: 20, h2: 24, h1: 32 },
   fontWeight: { regular: 500, bold: 700, heavy: 800, black: 900 },
+  // Type roles: size(px) / leading(unitless) / tracking(em) / weight / face. Pixel roles stay on Galmuri's 12px grid.
+  type: {
+    hero:    { size: 24, leading: 1.2,  tracking: 0,      weight: 700, face: 'pixel' },
+    display: { size: 12, leading: 1.34, tracking: 0.02,   weight: 700, face: 'pixel' },
+    title:   { size: 14, leading: 1.3,  tracking: -0.015, weight: 800, face: 'body' },
+    body:    { size: 13, leading: 1.5,  tracking: -0.01,  weight: 500, face: 'body' },
+    label:   { size: 11, leading: 1.35, tracking: -0.005, weight: 700, face: 'body' },
+    caption: { size: 10, leading: 1.4,  tracking: 0.01,   weight: 600, face: 'body' },
+    numeric: { size: 12, leading: 1.2,  tracking: 0,      weight: 700, face: 'mono' }
+  },
 
   space: { 0: 0, 1: 4, 2: 8, 3: 12, 4: 16, 5: 24, 6: 32, 7: 48 },
   radius: { 0: 0, 1: 4, 2: 6, 3: 10, 4: 14, pill: 999 },
@@ -175,6 +188,10 @@ export function tokensToCss(T = TOKENS) {
   for (const [k, val] of Object.entries(T.font)) v(`font-${k}`, val);
   for (const [k, val] of Object.entries(T.fontSize)) v(`fs-${kebab(k)}`, `${val}px`);
   for (const [k, val] of Object.entries(T.fontWeight)) v(`fw-${k}`, val);
+  for (const [k, t] of Object.entries(T.type || {})) {
+    v(`type-${k}-size`, `${t.size}px`); v(`type-${k}-leading`, t.leading); v(`type-${k}-tracking`, `${t.tracking}em`);
+    v(`type-${k}-weight`, t.weight); v(`type-${k}-face`, `var(--fg-font-${t.face})`);
+  }
   for (const [k, val] of Object.entries(T.space)) v(`space-${k}`, `${val}px`);
   for (const [k, val] of Object.entries(T.radius)) v(`radius-${k}`, `${val}px`);
   for (const sz of ['s', 'm', 'l']) for (const [k, val] of Object.entries(T.button[sz])) v(`btn-${sz}-${kebab(k)}`, `${val}px`);

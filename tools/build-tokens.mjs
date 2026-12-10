@@ -52,6 +52,9 @@ function tables() {
   o.push('', '| 크기 토큰 | px | 용도 |', '|---|---|---|');
   for (const [k, v] of Object.entries(T.fontSize)) o.push(`| ${c('--fg-fs-' + kebab(k))} | ${v} | ${use[k] || ''} |`);
 
+  o.push('', '| 타입 역할 | 크기 | 행간 | 자간 | 굵기 | 서체 |', '|---|---|---|---|---|---|');
+  for (const [k, t] of Object.entries(T.type || {})) o.push(`| ${c('--fg-type-' + k + '-*')} | ${t.size}px | ${t.leading} | ${t.tracking}em | ${t.weight} | ${t.face} |`);
+
   o.push('', '### 간격 · 라운드 (4/8 그리드)', '', '| space | px | radius | px |', '|---|---|---|---|');
   const sp = Object.entries(T.space), rd = Object.entries(T.radius);
   for (let i = 0; i < Math.max(sp.length, rd.length); i++) {

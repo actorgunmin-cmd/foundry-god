@@ -109,9 +109,10 @@ node tools/build-tokens.mjs --check  # 둘 중 하나라도 원본과 다르면 
 
 | 역할 | 폰트 스택 |
 |---|---|
-| display | `"Press Start 2P", "Galmuri11", "Pretendard", "Malgun Gothic", monospace` |
-| mono | `"JetBrains Mono", "Pretendard", "Malgun Gothic", monospace` |
-| body | `"Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif` |
+| display | `"Press Start 2P", "Galmuri11", "Pretendard", monospace` |
+| pixel | `"Galmuri11", "Pretendard", monospace` |
+| mono | `"JetBrains Mono", "Pretendard", monospace` |
+| body | `"Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif` |
 
 | 크기 토큰 | px | 용도 |
 |---|---|---|
@@ -126,6 +127,16 @@ node tools/build-tokens.mjs --check  # 둘 중 하나라도 원본과 다르면 
 | `--fg-fs-xxl` | 20 | 모달 제목 |
 | `--fg-fs-h2` | 24 | 광고 자막 |
 | `--fg-fs-h1` | 32 | 광고 타이틀 |
+
+| 타입 역할 | 크기 | 행간 | 자간 | 굵기 | 서체 |
+|---|---|---|---|---|---|
+| `--fg-type-hero-*` | 24px | 1.2 | 0em | 700 | pixel |
+| `--fg-type-display-*` | 12px | 1.34 | 0.02em | 700 | pixel |
+| `--fg-type-title-*` | 14px | 1.3 | -0.015em | 800 | body |
+| `--fg-type-body-*` | 13px | 1.5 | -0.01em | 500 | body |
+| `--fg-type-label-*` | 11px | 1.35 | -0.005em | 700 | body |
+| `--fg-type-caption-*` | 10px | 1.4 | 0.01em | 600 | body |
+| `--fg-type-numeric-*` | 12px | 1.2 | 0em | 700 | mono |
 
 ### 간격 · 라운드 (4/8 그리드)
 

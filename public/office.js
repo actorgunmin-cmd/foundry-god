@@ -802,6 +802,71 @@ export class PixelOfficeEngine {
   }
 
   selectActor(id) { this.selectedId = id; }
+  // Command-deck relay cue (DEMO mode): golden arc of sparks from one agent to the next.
+  triggerBatonPass(fromProv, toProv, fromId = null, toId = null) {
+    const anchors = {
+      gemini: [6.5 * TILE, 5 * TILE],
+      codex:  [17.5 * TILE, 5 * TILE],
+      claude: [9.5 * TILE, 19 * TILE]
+    };
+    const fa = fromId ? this.actors.get(fromId) : null;
+    const ta = toId ? this.actors.get(toId) : null;
+    const [x0, y0] = fa ? [fa.x + 8, fa.y - 8] : (anchors[fromProv] || [12 * TILE, 11 * TILE]);
+    const [x1, y1] = ta ? [ta.x + 8, ta.y - 8] : (anchors[toProv] || [12 * TILE, 11 * TILE]);
+    if (ta) { ta.vz = 70; ta.emote = '바통 받았다!'; ta.emoteTimer = 1.8; }
+    const col = BRAND_THEMES[toProv]?.light || '#FDE047';
+    for (let i = 0; i <= 12; i++) {
+      const u = i / 12;
+      const mx = x0 + (x1 - x0) * u;
+      const my = y0 + (y1 - y0) * u - Math.sin(u * Math.PI) * 34;
+      this.vfx.burst(mx, my, i % 2 === 0 ? '#FEF08A' : col, 2, { speed: 18, gravity: 24, size: 2.2, life: 0.9 });
+    }
+    this.vfx.popup((x0 + x1) / 2, Math.min(y0, y1) - 46, '⚡ BATON PASS!', '#FDE047');
+  }
+  // When the stage is wider-than-tall relative to the HQ (e.g. the command deck is docked), the
+  // spare bands above/below become night sky + a warm foundation glow instead of dead black.
+  _drawLetterboxBackdrop(ctx, cw, ch, oy, worldPxH, dpr) {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const sky = ctx.createLinearGradient(0, 0, 0, oy);
+    sky.addColorStop(0, '#0B1030'); sky.addColorStop(0.65, '#1A2356'); sky.addColorStop(1, '#3C2F5C');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, cw, oy);
+    const px = Math.max(2, Math.round(2 * dpr));
+    for (let i = 0; i < 60; i++) {
+      const x = (i * 97.31) % cw, y = (i * 37) % Math.max(1, Math.floor(oy * 0.62));
+      const tw = 0.45 + 0.55 * Math.abs(Math.sin(this.time * 1.3 + i));
+      ctx.fillStyle = `rgba(255, 244, 214, ${(0.35 + 0.5 * tw).toFixed(2)})`;
+      ctx.fillRect(Math.round(x), Math.round(y), px, px);
+    }
+    // distant skyline silhouettes with a few lit windows
+    const base = oy;
+    for (let bx = 0, k = 0; bx < cw; k++) {
+      const bw = Math.round((28 + ((k * 37) % 44)) * dpr);
+      const bh = Math.round(oy * (0.22 + ((k * 13) % 30) / 100));
+      ctx.fillStyle = k % 2 ? '#141a3a' : '#1b2148';
+      ctx.fillRect(bx, base - bh, bw - Math.round(4 * dpr), bh);
+      ctx.fillStyle = 'rgba(255, 200, 110, 0.55)';
+      for (let wy = base - bh + 6 * dpr; wy < base - 4 * dpr; wy += 8 * dpr) {
+        for (let wx = bx + 4 * dpr; wx < bx + bw - 10 * dpr; wx += 8 * dpr) {
+          if (((wx * 7 + wy * 3 + k) | 0) % 5 === 0) ctx.fillRect(Math.round(wx), Math.round(wy), px, px);
+        }
+      }
+      bx += bw;
+    }
+    const by = oy + worldPxH;
+    if (by < ch) {
+      const floor = ctx.createLinearGradient(0, by, 0, ch);
+      floor.addColorStop(0, '#2a1a0c'); floor.addColorStop(0.35, '#140d07'); floor.addColorStop(1, '#05070c');
+      ctx.fillStyle = floor;
+      ctx.fillRect(0, by, cw, ch - by);
+      const glow = ctx.createRadialGradient(cw / 2, by, 0, cw / 2, by, Math.max(cw * 0.55, 1));
+      glow.addColorStop(0, 'rgba(255, 170, 80, 0.22)'); glow.addColorStop(1, 'rgba(255, 170, 80, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, by, cw, ch - by);
+    }
+    ctx.restore();
+  }
   setLightingMode(mode) { this.lightingMode = mode; }
   setCrtEnabled(on) { this.crtEnabled = on; }
 
@@ -919,7 +984,7 @@ export class PixelOfficeEngine {
           this.vfx.popup(actor.x + 8, actor.y - 26, 'NICE! +250 XP', '#FDE047');
         } else if (data.isBusy && prevAct !== data.activity?.label) {
           const theme = BRAND_THEMES[data.provider] || BRAND_THEMES.gemini;
-          this.vfx.popup(actor.x + 8, actor.y - 22, `+${data.activity?.action?.toUpperCase() || 'RUN'}`, theme.light);
+          this.vfx.popup(actor.x + 8, actor.y - 22, `+${data.activity?.action?.toUpperCase() || 'RUN'}`, theme.light, 1, actor.id || data.id);
           // Spawn a SKILL.md origami crane when loading tools/skills!
           if (/skill|mcp|3d|three/i.test(`${data.activity?.detail || ''} ${data.title}`)) {
             this.events.spawnOrigamiCrane(actor.x + 8, actor.y - 16, 'SKILL.md');
@@ -1364,7 +1429,8 @@ export class PixelOfficeEngine {
     ctx.fillRect(0, 0, cw, ch);
 
     const rawScale = Math.min(cw / WORLD_W, ch / WORLD_H);
-    const isPortraitHero = this.activeScene === 'hq' && cw >= 720 * dpr && (cw / ch) <= 1.50;
+    // Only a genuinely portrait viewport (3:4 ad) gets the hero crop — a narrowed desktop stage (deck docked) must keep the whole HQ.
+    const isPortraitHero = this.activeScene === 'hq' && cw >= 720 * dpr && (cw / ch) <= 1.50 && window.innerHeight >= window.innerWidth;
     // HD-2D PBR worlds: continuous fit at native device resolution.
     // 3:4 Portrait Commercial Hero (e.g. 1080x1440): fill 100% height & width with zero black sidebars, framing Foundry HQ + Cafe!
     // Desktop / Mobile Pixel worlds: crisp quarter-step scale.
@@ -1398,6 +1464,8 @@ export class PixelOfficeEngine {
       this.isoWorld.render(ctx, cw, ch, this.assets, this.waterLevel, dpr);
       return;
     }
+
+    if (oy > 4 * dpr) this._drawLetterboxBackdrop(ctx, cw, ch, oy, WORLD_H * scale, dpr);
 
     ctx.save();
     ctx.translate(ox + sx * scale, oy + sy * scale);
@@ -1466,12 +1534,14 @@ export class PixelOfficeEngine {
       if (this.waterLevel > 0.01) this.drawFloodWater(ctx);
 
       // High-Craft Particle, Lightning, Meteor & Shockwave Engine!
+      this.vfx.deferPopups = true; // popups go above nameplates (drawn in drawOverlays)
       this.vfx.render(ctx);
 
       this.drawWeatherAndEvents(ctx);
       this.events.drawOver(ctx, this.getEventCtx());
       this.drawLighting(ctx);
       this.drawOverlays(ctx);
+      this.vfx.renderPopups(ctx, this._overlayPlaced || []);
       this.cameos.drawOver(ctx, this.time);
       this.drawCauseBriefingStrip(ctx);
       this.drawLivePipCam(ctx);
@@ -1706,15 +1776,59 @@ export class PixelOfficeEngine {
       }
     }
 
-    if (this.stormLevel > 0.1) {
+    if (this.stormLevel > 0.08) {
+      // High-craft 3-depth organic raindrop shapes (tapered teardrop streaks + expanding floor splash ripples + wet specular sheen!)
       ctx.save();
-      const drops = Math.round(this.stormLevel * 58);
-      ctx.strokeStyle = `rgba(148, 197, 255, ${(0.38 * this.stormLevel).toFixed(2)})`;
-      ctx.lineWidth = 1;
-      for (let i = 0; i < drops; i++) {
-        const rx = ((i * 29.3 - this.time * 95) % WORLD_W + WORLD_W) % WORLD_W;
-        const ry = ((i * 19.7 + this.time * 220) % WORLD_H);
-        ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx - 3, ry + 8); ctx.stroke();
+      const sl = this.stormLevel;
+      // Subtle wet specular sheen across foundry floor during rain/storm
+      const wetGrad = ctx.createLinearGradient(0, 2 * TILE, 0, WORLD_H - TILE);
+      wetGrad.addColorStop(0, `rgba(56, 189, 248, ${(0.05 * sl).toFixed(3)})`);
+      wetGrad.addColorStop(0.5, `rgba(148, 197, 255, ${(0.08 * sl).toFixed(3)})`);
+      wetGrad.addColorStop(1, `rgba(15, 23, 42, ${(0.06 * sl).toFixed(3)})`);
+      ctx.fillStyle = wetGrad;
+      ctx.fillRect(TILE, 2 * TILE, WORLD_W - TILE * 2, WORLD_H - TILE * 3);
+
+      // Layer 1: Far fine mist rain streaks
+      const farCount = Math.round(sl * 42);
+      ctx.strokeStyle = `rgba(148, 197, 255, ${(0.18 * sl).toFixed(2)})`;
+      ctx.lineWidth = 0.7;
+      for (let i = 0; i < farCount; i++) {
+        const rx = ((i * 41.7 - this.time * 72) % WORLD_W + WORLD_W) % WORLD_W;
+        const ry = ((i * 23.1 + this.time * 165) % WORLD_H);
+        ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx - 2.2, ry + 6.5); ctx.stroke();
+      }
+      // Layer 2 & 3: Mid + foreground tapered teardrop rain streaks with glossy bright tip!
+      const dropCount = Math.round(sl * 48);
+      for (let i = 0; i < dropCount; i++) {
+        const fg = i % 3 === 0;
+        const spdX = fg ? 128 : 96;
+        const spdY = fg ? 280 : 215;
+        const len = fg ? 11.5 : 8.0;
+        const dx = fg ? -4.2 : -2.8;
+        const rx = ((i * 29.3 - this.time * spdX) % WORLD_W + WORLD_W) % WORLD_W;
+        const ry = ((i * 19.7 + this.time * spdY) % WORLD_H);
+        const rg = ctx.createLinearGradient(rx, ry, rx + dx, ry + len);
+        rg.addColorStop(0, 'rgba(186, 230, 253, 0)');
+        rg.addColorStop(0.75, `rgba(186, 230, 253, ${(fg ? 0.56 : 0.34) * sl})`);
+        rg.addColorStop(1, `rgba(240, 249, 255, ${(fg ? 0.88 : 0.62) * sl})`);
+        ctx.strokeStyle = rg;
+        ctx.lineWidth = fg ? 1.5 : 1.0;
+        ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx + dx, ry + len); ctx.stroke();
+        if (fg) {
+          ctx.fillStyle = `rgba(240, 249, 255, ${(0.85 * sl).toFixed(2)})`;
+          ctx.beginPath(); ctx.arc(rx + dx, ry + len, 1.05, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      // Expanding elliptical puddle splash ripples hitting the floor!
+      const splashCount = Math.round(sl * 14);
+      for (let i = 0; i < splashCount; i++) {
+        const phase = (this.time * 2.4 + i * 0.37) % 1;
+        const sx = TILE * 1.5 + ((i * 79 + Math.floor(this.time * 2.4 + i * 0.37) * 53) % (WORLD_W - TILE * 3));
+        const sy = TILE * 3.5 + ((i * 47 + Math.floor(this.time * 2.4 + i * 0.37) * 31) % (WORLD_H - TILE * 5));
+        const rad = 1.5 + phase * 6.5;
+        ctx.strokeStyle = `rgba(224, 242, 254, ${((1 - phase) * 0.48 * sl).toFixed(2)})`;
+        ctx.lineWidth = 0.85;
+        ctx.beginPath(); ctx.ellipse(sx, sy, rad, rad * 0.42, 0, 0, Math.PI * 2); ctx.stroke();
       }
       ctx.restore();
     }
@@ -2586,6 +2700,29 @@ export class PixelOfficeEngine {
         ctx.fillRect(rx, ry, rw, rh);
       }
     }
+    // Soft architectural ambient occlusion along upper wall & directional relighting rim-bounce across HQ floor!
+    const aoTop = ctx.createLinearGradient(0, 2 * TILE, 0, 3.6 * TILE);
+    aoTop.addColorStop(0, 'rgba(2, 5, 12, 0.42)');
+    aoTop.addColorStop(1, 'rgba(2, 5, 12, 0)');
+    ctx.fillStyle = aoTop;
+    ctx.fillRect(TILE, 2 * TILE, WORLD_W - TILE * 2, 1.6 * TILE);
+
+    // Subtle directional sun/moon keylight streaming diagonally from panoramic window
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const rayCol = (this.weather === 'storm' || this.weather === 'collapse')
+      ? 'rgba(125, 211, 252, 0.04)'
+      : 'rgba(254, 240, 195, 0.055)';
+    ctx.fillStyle = rayCol;
+    for (let ri = 0; ri < 3; ri++) {
+      const rx0 = 5.2 * TILE + ri * 5.2 * TILE;
+      ctx.beginPath();
+      ctx.moveTo(rx0, 2 * TILE); ctx.lineTo(rx0 + 2.6 * TILE, 2 * TILE);
+      ctx.lineTo(rx0 + 5.0 * TILE, 14 * TILE); ctx.lineTo(rx0 + 1.8 * TILE, 14 * TILE);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+
     if (this.weather === 'storm' || this.weather === 'collapse') {
       ctx.fillStyle = 'rgba(10, 8, 16, 0.30)';
       ctx.fillRect(TILE, TILE, WORLD_W - TILE * 2, WORLD_H - TILE * 2);
@@ -2629,6 +2766,7 @@ export class PixelOfficeEngine {
       placed.push({ x: Math.round(a.x), y: Math.round(a.y - 16 - a.z), w: 16, h: 28 });
     }
     if (this.rebuildProgress > 0.15) placed.push({ x: 18 * TILE - 2, y: 7.2 * TILE - 2, w: 112, h: 18 });
+    this._overlayPlaced = placed; // shared with vfx.renderPopups so floating text clears every plate
     const hitsAny = (box) => placed.some((p) => box.x < p.x + p.w && box.x + box.w > p.x && box.y < p.y + p.h && box.y + box.h > p.y);
     const minLeft = Math.max(4, Math.round((this.view?.visibleLeft || 0) + 4));
     const placeClean = (x, y, w, h, allowDrop = false, lockX = false) => {

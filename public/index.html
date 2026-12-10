@@ -11,15 +11,10 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2316132b'/%3E%3Crect x='3' y='3' width='10' height='10' fill='%2376B900'/%3E%3Crect x='6' y='6' width='4' height='4' fill='%23FEF08A'/%3E%3C/svg%3E" />
     <title>FOUNDRY GOD — Kairosoft Pixel AI World</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@700;800&family=Press+Start+2P&display=swap"
-      rel="stylesheet"
-    />
-    <!-- Korean body (Pretendard) + Korean pixel display (Galmuri, OFL) — no tofu on any OS -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@2.39.3/dist/galmuri.css" />
+    <!-- Self-hosted OFL fonts (Pretendard body · Galmuri11 pixel display · JetBrains Mono numerals) — zero Hangul tofu, no CDN -->
+    <link rel="preload" href="/assets/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/assets/fonts/Galmuri11-Bold.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/fonts.css" />
     <link rel="stylesheet" href="/tokens.css" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
@@ -57,6 +52,7 @@
               <button class="kairo-mini-btn active hide-mobile" id="btn-hud" title="에이전트 패널 (H)">◫</button>
               <button class="kairo-mini-btn hide-mobile" id="btn-full" title="전체화면 (F)">⛶</button>
             </div>
+            <div class="brand-mark brand-top" role="img" aria-label="FOUNDRY GOD"><img class="brand-lockup" src="/assets/ui/foundry-god-logo.png" alt="" /><img class="brand-emblem" src="/assets/ui/foundry-god-emblem.png" alt="" /></div>
           </header>
 
           <!-- 2. FULL-BLEED PIXEL GAME CANVAS + KAIROSOFT OVERLAYS -->
@@ -254,16 +250,20 @@
             <div class="proj-bars-wrap" id="proj-bars-wrap"></div>
           </div>
 
-          <!-- 4. MINIMALIST AI VISUALIZER MODE BAR (Zero Game Clutter — Split Styles Fully Automatic!) -->
+          <!-- 4. MINIMALIST AI VISUALIZER MODE BAR -->
           <nav class="kairo-brick-bar minimalist-bar">
             <button class="kairo-stone-btn active" id="btn-mode-auto">🎬 자동 라이브 연출</button>
             <button class="kairo-stone-btn" data-open-tray="worlds">🌍 공간 목록</button>
+            <button class="kairo-stone-btn copper-metal" id="btn-open-command">💬 LLM 지휘실 <small class="demo-tag">DEMO</small></button>
             <span class="auto-evolve-note" id="auto-evolve-note">✨ 작업 시 씬·분할 스타일·군도 발전 자동 전환 중</span>
           </nav>
         </section>
 
         <!-- RIGHT SIDEBAR: COZY KAIROSOFT PARCHMENT PARTY & LIVE LOG -->
         <aside class="hud-panel" id="hud-panel">
+          <div class="brand-mark brand-side" role="img" aria-label="FOUNDRY GOD"><img class="brand-lockup" src="/assets/ui/foundry-god-logo.png" alt="" /></div>
+          <!-- LLM COMMAND DECK — DEMO MODE (scripted relay, no real LLM calls; built by commandConsole.js). Docks into this rail. -->
+          <section class="cdeck hidden" id="cmd-deck" aria-label="LLM 지휘실 데모"></section>
           <div class="hud-stats">
             <div class="stat-box">
               <div class="stat-num working" id="stat-working">0</div>

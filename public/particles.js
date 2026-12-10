@@ -18,8 +18,11 @@ export class ParticleEngine {
   }
 
   // 1. Outlined Steam RPG Floating Text (+XP, SMITE!, NICE!, 헛돌고 있음!)
-  popup(x, y, text, color = '#BEF264', scale = 1) {
+  popup(x, y, text, color = '#BEF264', scale = 1, key = null) {
+    // One live popup per key (e.g. per agent): a new one replaces the previous instead of stacking.
+    if (key) this.popups = this.popups.filter((pp) => pp.key !== key);
     this.popups.push({
+      key,
       x, y,
       vy: -16,
       text,
@@ -325,13 +328,31 @@ export class ParticleEngine {
       ctx.restore();
     }
 
-    // 5. Outlined RPG Popups
+    if (!this.deferPopups) this.renderPopups(ctx);
+  }
+
+  // 5. Outlined RPG Popups — callable separately so hosts can draw them above nameplates.
+  // avoid: world-space rects (nameplates, room labels, bubbles) the popup must not cover; it is nudged upward.
+  renderPopups(ctx, avoid = []) {
     ctx.save();
+    const taken = [...avoid];
+    const hit = (r) => taken.some((q) => r.x < q.x + q.w && r.x + r.w > q.x && r.y < q.y + q.h && r.y + r.h > q.y);
     for (const pp of this.popups) {
       ctx.globalAlpha = Math.max(0, Math.min(1, pp.life / (pp.maxLife * 0.45)));
       ctx.font = `bold ${Math.round(6 * pp.scale)}px "Press Start 2P", "Pretendard", monospace`;
-      const x = Math.round(pp.x - ctx.measureText(pp.text).width / 2);
-      const y = Math.round(pp.y);
+      const tw = ctx.measureText(pp.text).width;
+      const x = Math.round(pp.x - tw / 2);
+      const ph = Math.round(9 * pp.scale);
+      let dy = 0;
+      for (let k = 0; k < 16 && hit({ x: x - 3, y: Math.round(pp.y) - dy - ph + 2, w: Math.ceil(tw) + 6, h: ph + 1 }); k++) dy += 4;
+      pp.dy = pp.dy == null ? dy : pp.dy + (dy - pp.dy) * 0.35; // ease so nudges never jitter
+      const y = Math.round(pp.y - pp.dy);
+      taken.push({ x: x - 3, y: y - ph + 2, w: Math.ceil(tw) + 6, h: ph + 1 });
+      // Dark backing plate so a popup never reads as garbled text over nameplates/bubbles.
+      ctx.fillStyle = 'rgba(6, 8, 18, 0.82)';
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x - 3, y - ph + 2, Math.ceil(tw) + 6, ph + 1, 2); else ctx.rect(x - 3, y - ph + 2, Math.ceil(tw) + 6, ph + 1);
+      ctx.fill();
       ctx.fillStyle = '#000000';
       ctx.fillText(pp.text, x + 1, y + 1);
       ctx.fillText(pp.text, x - 1, y);

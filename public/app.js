@@ -9,6 +9,7 @@ import { FoundryRpgSystem, ACHIEVEMENTS } from './rpgSystem.js';
 import { SECTION_IDENTITY, buildZoneInspectorData } from './sectionIdentity.js';
 import { SPLIT_STYLES } from './splitDirector.js';
 import { buildFixtureState, DEMO_SCENARIOS } from './demoFixtures.js';
+import { createCommandConsole } from './commandConsole.js'; // DEMO-mode LLM command deck (no real LLM calls)
 
 const LOGO_3D_PROVIDERS = new Set(['claude', 'gemini', 'codex', 'hermes', 'jensen']);
 function get3dLogoHtml(provider, cls = 'logo-3d-inline') {
@@ -36,6 +37,7 @@ let kairoAnimRaf = null;
 let activeKairoScene = null;
 let inspectedZoneRoom = 0;
 let inspectedZoneMicro = null;
+let commandDeck = null; // DEMO-mode scripted relay console
 
 const el = {
   canvas: document.getElementById('office-canvas'),
@@ -917,6 +919,8 @@ function sanitizeDisplayDetail(raw, label) {
 
 function applyState(state) {
   if (!state || !state.ok) return;
+  // DEMO command-deck agents ride on top of the live/fixture state (never replace it).
+  if (commandDeck) state = commandDeck.decorate(state);
 
   const s = state.summary || {};
   const ws = state.worldStatus || {};
@@ -1902,6 +1906,16 @@ async function init() {
       else if (liveState) applyState(liveState);
     })
     .catch((err) => console.warn('[init] partial asset load:', err));
+
+  commandDeck = createCommandConsole({
+    engine, setWorldUI, getPortraitUrl, setTicker, audio,
+    reapply: () => {
+      const base = demoMode ? buildDemoState(demoTick) : (liveState?.ok ? liveState : { ok: true, agents: [], subagents: [], feed: [], worldStatus: {}, summary: {} });
+      applyState(base);
+    }
+  });
+  if (qParams.get('deck') === '1') commandDeck?.setOpen(true);
+  window.__foundryDeck = commandDeck; // DEMO deck handle (capture/QA scripts only)
 
   // Ad-safe fixture mode: ?demo=idle|one|two|three|ramp|contrast|clear (no paths/slugs/real names)
   const demoParam = qParams.get('demo');
