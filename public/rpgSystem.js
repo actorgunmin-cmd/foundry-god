@@ -14,7 +14,7 @@ export const LEVEL_TITLES = [
 ];
 
 export const ACHIEVEMENTS = [
-  { id: 'first-boot',     icon: '🚀', title: '파운드리 개장!',       desc: '신의 장난감 상자가 가동되었습니다' },
+  { id: 'first-boot',     icon: '◆', title: '워크스페이스 연결',     desc: '실시간 멀티 에이전트 동기화 시작' },
   { id: 'jensen-jacket',  icon: '🕶️', title: '가죽자켓의 축복',     desc: '젠슨 황 CEO를 클릭해 축복받았습니다' },
   { id: 'pet-lover',      icon: '🐾', title: '파운드리 집사',        desc: 'Claudio 또는 GitCat을 쓰다듬었습니다' },
   { id: 'god-grab',       icon: '🖐️', title: '신의 손길',           desc: '에이전트를 공중으로 번쩍 들어올렸습니다' },
