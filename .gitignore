@@ -1,0 +1,22 @@
+# Secrets & local runtime tokens (NEVER commit!)
+.access-token
+.env
+.env.*
+
+# Build outputs & binaries (upload FOUNDRY_GOD.exe to GitHub Releases instead)
+dist/
+node_modules/
+cloudflared.exe
+*.exe
+*.blob
+
+# Recorded demo videos & local Windows helper scripts
+*.mp4
+*.webm
+allow-phone-firewall.bat
+ARCHIPELAGO_LAYOUT_PREVIEW.png
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.log
