@@ -1,6 +1,6 @@
 # FOUNDRY GOD — ISO 월드 전면 리빌드 지시서 (Opus 아트 디렉터 → Neon 구현)
 
-대상: `t3-pixel-office/public/` — `office.js`(렌더 진입), `isoWorld.js`, `isoProps.js`, 신규 `isoTextures.js`, 신규 `isoSprites.js`, 신규 `isoMinimap.js`
+대상: `foundry-god/public/` — `office.js`(렌더 진입), `isoWorld.js`, `isoProps.js`, 신규 `isoTextures.js`, 신규 `isoSprites.js`, 신규 `isoMinimap.js`
 원칙: **"벡터를 키우지 말고, 픽셀을 굽는다."** 모든 바닥·벽·소품은 정수 픽셀 그리드에 구운(bake) 오프스크린 캔버스로 그리고, 화면에는 `drawImage`를 정수 좌표에만 찍는다.
 
 ---

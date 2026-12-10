@@ -333,7 +333,7 @@ function saveUserProfilePref() {
 function getEffectiveDomainProfile(serverProfile) {
   const base = serverProfile || {
     domains: { vfx: 86, threeD: 82, code: 78, research: 74, devops: 68 },
-    localEnv: { claude: { connected: true, projects: 6, skills: 8 }, codex: { connected: true, sessions: 5, skills: 4 }, gemini: { connected: true, items: 9 }, t3: { connected: true } },
+    localEnv: { claude: { connected: true, projects: 6, skills: 8 }, codex: { connected: true, sessions: 5, skills: 4 }, gemini: { connected: true, items: 9 } },
     providers: {
       claude: { baseLevel: 19, specialty: 'vfx', classTitle: '🎬 VFX · 색채 마스터', connected: true },
       gemini: { baseLevel: 16, specialty: 'threeD', classTitle: '🧊 3D · 4DGS 아키텍트', connected: true },
@@ -370,15 +370,18 @@ function renderProfileModal() {
   const prof = getEffectiveDomainProfile(liveState?.domainProfile);
   const env = prof.localEnv || {};
   if (el.profileEnvRow) {
+    const src = liveState?.sources || {};
     const items = [
-      ['T3 통합', env.t3?.connected, 'SQLite 실시간'],
-      ['Claude Code', env.claude?.connected, `프로젝트 ${env.claude?.projects || 0} · 스킬 ${env.claude?.skills || 0}`],
-      ['Codex', env.codex?.connected, `세션 ${env.codex?.sessions || 0} · 스킬 ${env.codex?.skills || 0}`],
-      ['Gemini', env.gemini?.connected, `로컬 항목 ${env.gemini?.items || 0}`]
+      ['claude', 'Claude Code', `프로젝트 ${env.claude?.projects || 0} · 스킬 ${env.claude?.skills || 0}`],
+      ['codex', 'Codex CLI', `세션 ${env.codex?.sessions || 0} · 스킬 ${env.codex?.skills || 0}`],
+      ['gemini', 'Gemini CLI', `세션 폴더 ${env.gemini?.items || 0}`]
     ];
-    el.profileEnvRow.innerHTML = items.map(([name, on, sub]) => `
-      <span class="profile-env-pill ${on ? 'on' : ''}">${on ? '🟢' : '⚪'} ${name} <small style="opacity:0.78">(${sub})</small></span>
-    `).join('');
+    el.profileEnvRow.innerHTML = items.map(([key, name, sub]) => {
+      const s = src[key] || { enabled: env[key]?.enabled !== false, detected: Boolean(env[key]?.connected) };
+      const status = !s.enabled ? '⚪ 꺼짐' : (s.detected ? '🟢 연결됨' : '🟡 미설치');
+      const cls = !s.enabled ? '' : (s.detected ? 'on' : 'missing');
+      return `<button type="button" class="profile-env-pill ${cls}" data-source="${key}" data-enabled="${s.enabled ? 1 : 0}" title="클릭해서 ${name} 연결 ${s.enabled ? '끊기' : '하기'}">${status} · ${name} <small style="opacity:0.78">(${sub})</small></button>`;
+    }).join('');
   }
   el.profilePresetGrid?.querySelectorAll('[data-preset]').forEach((b) => {
     b.classList.toggle('active', b.getAttribute('data-preset') === userProfilePref.preset);
@@ -924,7 +927,7 @@ function applyState(state) {
   }
   if (engine) engine.syncState(state);
 
-  // Render Live Bottom Project Progress Strip (grouped by real T3 projects!)
+  // Render Live Bottom Project Progress Strip (grouped by local session projects)
   if (el.projBarsWrap) {
     const projMap = new Map();
     for (const a of combined) {
@@ -1582,6 +1585,23 @@ async function init() {
     el.profileModal?.classList.remove('hidden');
   });
   el.profileClose?.addEventListener('click', () => el.profileModal?.classList.add('hidden'));
+  // Per-source connect/disconnect (Claude Code · Codex CLI · Gemini CLI, each independent)
+  el.profileEnvRow?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-source]');
+    if (!btn || btn.disabled) return;
+    const key = btn.getAttribute('data-source');
+    const next = btn.getAttribute('data-enabled') === '1' ? 0 : 1;
+    btn.disabled = true;
+    try {
+      const r = await fetch(`/api/sources?key=${encodeURIComponent(key)}&enabled=${next}`, { method: 'POST' });
+      if (r.ok) {
+        const j = await r.json();
+        if (liveState) liveState.sources = j.sources;
+      }
+    } catch {}
+    btn.disabled = false;
+    renderProfileModal();
+  });
   el.profileModal?.addEventListener('click', (e) => {
     if (e.target === el.profileModal) el.profileModal.classList.add('hidden');
   });

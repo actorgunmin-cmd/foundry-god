@@ -179,7 +179,7 @@ export const BRIDGES = [
 export const TRANSIT = [
   { id: 'T1', type: 'TELEPORT_BEAM', a: 'hub', b: 'z7',  aTile: [45, 45], bTile: [73, 89] },
   { id: 'T2', type: 'CABLE_GONDOLA', a: 'z12', b: 'z6',  aTile: [84, 12], bTile: [93, 14] },
-  { id: 'T3', type: 'SKY_SHUTTLE',   loop: ['hub', 'z9', 'z10', 'z7', 'z11', 'z6', 'z3'] },
+  { id: 'S3', type: 'SKY_SHUTTLE',   loop: ['hub', 'z9', 'z10', 'z7', 'z11', 'z6', 'z3'] },
   { id: 'T4', type: 'DRONE_LIFT',    a: 'z3',  b: 'z2',  aTile: [12, 20], bTile: [16, 33] }
 ];
 

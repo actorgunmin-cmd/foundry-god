@@ -1,11 +1,11 @@
 {
   "name": "foundry-god",
   "version": "1.0.0",
-  "description": "Zero-config real-time pixel-art visualizer for Claude Code, Codex CLI, Gemini, and T3 Code agents.",
+  "description": "Zero-config real-time pixel-art visualizer for Claude Code, Codex CLI, and Gemini CLI agents.",
   "main": "server.js",
   "license": "MIT",
   "engines": {
-    "node": ">=22.5.0"
+    "node": ">=20.0.0"
   },
   "scripts": {
     "start": "node server.js",
@@ -16,7 +16,7 @@
     "claude-code",
     "codex",
     "gemini",
-    "t3-code",
+    "gemini-cli",
     "visualizer",
     "pixel-art",
     "isometric"

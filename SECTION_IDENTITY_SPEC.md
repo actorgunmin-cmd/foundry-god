@@ -6,15 +6,15 @@
 
 | # | 기존 슬롯 → **새 구역명** | 성격 (한 줄) | 전담 에이전트 | 스킬 / MCP | 실제 작업내역 | 말풍선 / 행동 | 시그니처 소품 |
 |---|---|---|---|---|---|---|---|
-| z1 | 북쪽 사무실 → **풀스택 개발실 "NEON DEV"** | 코드가 실제로 쓰이는 곳. 가장 빠르게 돌아간다 | 제미나이 네온 | `t3-code`, `built-in-browser`, `chrome-browser` | 72×72 초고해상도 리빌드, t3-pixel-office, T3 Code의 Codex 기능 지원 | "빌드 통과! 다음 PR" / 타이핑, 화이트보드 메모 | 화이트보드에 `72×72 REBUILD ✓` 진행바 |
-| z2 | 2F CEO실 → **총사령부 "COMMAND DECK"** | 작업을 나누고 위임하는 지휘소 | CEO 젠슨황 (호위: 마린) | `t3-code delegate_task`, `orchestrator_capabilities` | AI로 해볼 만한 일 찾기, 멀티에이전트 배분 | "오푸스는 검수, 네온은 구현!" / 지휘봉으로 맵 가리키기 | 벽걸이 **위임 보드**(에이전트→스레드 화살표) |
+| z1 | 북쪽 사무실 → **풀스택 개발실 "NEON DEV"** | 코드가 실제로 쓰이는 곳. 가장 빠르게 돌아간다 | 제미나이 네온 | `claude-code`, `built-in-browser`, `chrome-browser` | 72×72 초고해상도 리빌드, FOUNDRY GOD 실시간 엔진, Claude · Codex · Gemini 동시 연동 | "빌드 통과! 다음 PR" / 타이핑, 화이트보드 메모 | 화이트보드에 `72×72 REBUILD ✓` 진행바 |
+| z2 | 2F CEO실 → **총사령부 "COMMAND DECK"** | 작업을 나누고 위임하는 지휘소 | CEO 젠슨황 (호위: 마린) | `delegate_task`, `orchestrator_capabilities` | AI로 해볼 만한 일 찾기, 멀티에이전트 배분 | "오푸스는 검수, 네온은 구현!" / 지휘봉으로 맵 가리키기 | 벽걸이 **위임 보드**(에이전트→스레드 화살표) |
 | z3 | 크리스탈 코어실 → **설계·최종검수 코어 "OPUS CORE"** | 모든 산출물이 마지막으로 거치는 판정소 | 클로드 오푸스 | `skill-creator`, `Claude Docs`, `docs/pdf` | Opus G씬 구름 애니메이션, 이 SPEC 작성, 최종 QA | "설계 확정. 결함 0." / 크리스탈 앞에서 스캔 빔 | 크리스탈 위 **APPROVED/REJECT 홀로 도장** |
 | z4 | 야외 정원·흡연장 → **컨텍스트 쿨다운 가든** | 컨텍스트 90%+ 에이전트가 대피해 /compact 하는 곳 | (공용) 과부하 에이전트 | `import-memory`, 메모리 정리 | 긴 VFX 스레드 요약, 메모리 export 정리 | "컨텍스트 93%… 잠깐 요약 좀" / 벤치에서 연기=압축 파티클 | 흡연부스 위 **컨텍스트 게이지 온도계** |
 | z5 | 카페·오락실 → **모닝 브리핑 카페** | 하루 시작 브리핑과 잡학 Q&A 라운지 | 제미나이 네온 (바리스타), 순번제 | `morning`, `deep-research` | 990 PRO SSD 가격이 싼 이유, Assess X Post Credibility, 레거시 Claude 로컬 실행 여부 | "오늘의 브리핑 나왔습니다 ☕" / 커피 들고 아케이드 | 에스프레소 바 위 **MORNING BRIEF 메뉴판** |
-| z6 | 화장실 WC → **토큰 리셋 룸** | rate limit·쿨다운 대기 중 짧은 휴식 | (공용) 대기 에이전트 | 쿨다운/retry, `t3-code` queue | 재시도 대기, 세션 재연결 | "429… 60초만" / 세면대에서 얼굴 씻기 | 문 위 **⏳ 쿨다운 카운트다운 사인** |
+| z6 | 화장실 WC → **토큰 리셋 룸** | rate limit·쿨다운 대기 중 짧은 휴식 | (공용) 대기 에이전트 | 쿨다운/retry, `claude-code` queue | 재시도 대기, 세션 재연결 | "429… 60초만" / 세면대에서 얼굴 씻기 | 문 위 **⏳ 쿨다운 카운트다운 사인** |
 | z7 | 몬스터 던전 → **버그 토벌 던전** | 에러·실패한 툴콜을 사냥하는 전장 | 헤르메스 마린 | `code-review`, `ci_logs`, `computer-use` | 빌드 에러, 실패 테스트, Identify Both Monitors 진단 | "버그 포착! 사격 개시" / 슬라임(=에러) 처치 | 보스 제단에 **에러 카운터 현상수배판** |
 | z8 | 메카 공장 → **하드웨어 랩 "RTX FORGE"** | 실물 기기·PC 부품을 해부하는 곳 | 제미나이 네온 (하드웨어 모드) | `deep-research`, `chrome-browser` | 모니터 후면 나사 사이즈, 휴대용 모니터 HDMI, 더뉴모하비 에어컨 수리비 | "M4 나사, 확인 완료" / 용접팔로 부품 조립 | 부품 스테이션에 **스펙 태그(M4·HDMI·990PRO)** |
-| z9 | 모험가 여관 → **스레드 여관 (세션 숙소)** | idle 스레드가 잠들고 체크인/아웃하는 곳 | (공용) idle 에이전트 | `t3_thread_list`, `t3_thread_organize`, `Google Drive` | 플레어유, workflows 프로젝트 보관, 완료 스레드 정리 | "Zzz… 다음 지시 대기" / 침대에서 수면, 체크아웃 시 기지개 | 카운터에 **스레드 숙박 장부(객실=스레드)** |
+| z9 | 모험가 여관 → **스레드 여관 (세션 숙소)** | idle 스레드가 잠들고 체크인/아웃하는 곳 | (공용) idle 에이전트 | `session_list`, `thread_organize`, `Google Drive` | 플레어유, workflows 프로젝트 보관, 완료 스레드 정리 | "Zzz… 다음 지시 대기" / 침대에서 수면, 체크아웃 시 기지개 | 카운터에 **스레드 숙박 장부(객실=스레드)** |
 | z10 | 용사 훈련장 → **정밀검수 훈련장** | 프레임 단위로 노려보는 정밀 사격장 | 클로드 페이블 | `TapNow`, `computer-use`, 이미지 비교 | Fable 신발 정밀 검수, Opus AI 국소 패치 (손·신발) | "2px 어긋남. 재패치." / 과녁=프레임 조준 | 과녁 옆 **👟 신발 검수 체크리스트판** |
 | z11 | 우주 발사대 → **3D·블렌더 발사장** | 3D 씬을 빌드해 쏘아 올리는 곳 | 코덱스 아스트라/솔 | `blender-walk-review`, `Higgsfield MCP`, GitHub | Astra 166종 마이크로 씬, Scene 11 Bridge Jump | "166종 렌더 발사 T-10" / 레이더 확인, 로켓 점검 | 타워에 **MICRO SCENE 166 카운터** |
 | z12 | 마법 도서관·극장 → **VFX 시사실 "SHOHEI SCREEN"** | 영상 결과물을 상영하고 리뷰하는 극장 | 오푸스(감독) + 페이블 | `Higgsfield MCP`, `pptx`, `Google Drive` | 쇼헤이_공유용_1201: 로토 세 지역 확인, Scene 10 Sky Battle | "로토 3지역 OK, 상영 시작" / 영사기 가동, 좌석 착석 | 와이드스크린 상단 **NOW SHOWING: Scene 10** 마키 |
@@ -26,7 +26,7 @@
 | 1 | `state ∈ {error, failed}` 또는 toolResult.isError | z7 버그 던전 |
 | 2 | `contextPct ≥ 90` | z4 쿨다운 가든 |
 | 3 | `state = rate_limited / waiting_retry` | z6 토큰 리셋 룸 |
-| 4 | `toolName ∈ {delegate_task, orchestrator_capabilities, t3_thread_launch, create_threads}` 또는 agent=젠슨 | z2 총사령부 |
+| 4 | `toolName ∈ {delegate_task, orchestrator_capabilities, spawn_agent, create_threads}` 또는 agent=젠슨 | z2 총사령부 |
 | 5 | `skill = morning` 또는 title ~ `/브리핑|morning/` | z5 카페 |
 | 6 | `skill = import-memory` 또는 toolName ~ `/memory|compact/` | z4 쿨다운 가든 |
 | 7 | `skill = blender-walk-review` 또는 title ~ `/Astra|마이크로 씬|blender|3D/` 또는 provider=codex | z11 발사장 |

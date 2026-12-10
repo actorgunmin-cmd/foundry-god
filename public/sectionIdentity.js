@@ -14,12 +14,12 @@ export const SECTION_IDENTITY = {
     residents: [
       { key: 'gemini', name: '제미나이 네온', short: '네온', role: '풀스택 빌더', col: '#4F9EFF' }
     ],
-    skills: ['t3-code', 'built-in-browser', 'chrome-browser'],
-    skillLine: 't3-code · chrome-browser',
+    skills: ['claude-code', 'built-in-browser', 'chrome-browser'],
+    skillLine: 'claude-code · chrome-browser',
     workHistory: [
       { title: '72×72 초고해상도 리빌드', status: 'done', pct: 100 },
-      { title: 't3-pixel-office 실시간 엔진', status: 'live', pct: 92 },
-      { title: 'T3 Code의 Codex 기능 지원', status: 'done', pct: 100 }
+      { title: 'FOUNDRY GOD 실시간 엔진', status: 'live', pct: 92 },
+      { title: 'Claude · Codex · Gemini 동시 연동', status: 'done', pct: 100 }
     ],
     quips: [
       '빌드 통과! 다음 PR 올립니다 💻',
@@ -129,7 +129,7 @@ export const SECTION_IDENTITY = {
     residents: [
       { key: 'codex', name: '대기 에이전트', short: '쿨다운', role: '429 재시도 대기', col: '#94A3B8' }
     ],
-    skills: ['429 retry', 't3-code queue'],
+    skills: ['429 retry', 'agent queue'],
     skillLine: '429 retry · queue cooldown',
     workHistory: [
       { title: 'Rate Limit 60초 백오프 대기', status: 'done', pct: 100 },
@@ -197,7 +197,7 @@ export const SECTION_IDENTITY = {
     residents: [
       { key: 'claude', name: '휴식 스레드', short: 'IDLE', role: '세션 체크인 숙소', col: '#FB923C' }
     ],
-    skills: ['t3_thread_list', 't3_thread_organize', 'Google Drive'],
+    skills: ['session_list', 'thread_organize', 'Google Drive'],
     skillLine: 'thread_organize · Drive',
     workHistory: [
       { title: '플레어유 프로젝트 보관', status: 'done', pct: 100 },
@@ -312,7 +312,7 @@ export function routeAgentToZone(agent) {
     return { roomId: 6, priority: 3, immediate: false, reason: '429 쿨다운 대기 → 토큰 리셋 룸' };
   }
   // Priority 4: Delegation / Orchestrator
-  if (state === 'delegating' || /delegate_task|orchestrator_capabilities|t3_thread_launch|create_threads|협업/i.test(combined)) {
+  if (state === 'delegating' || /delegate_task|orchestrator_capabilities|spawn_agent|create_threads|협업/i.test(combined)) {
     return { roomId: 2, priority: 4, immediate: false, reason: '멀티에이전트 위임 → 총사령부' };
   }
   // Priority 5: Morning Briefing
@@ -362,7 +362,7 @@ export function routeAgentToZone(agent) {
   return { roomId: 1, priority: 15, immediate: false, reason: '홈 구역 (NEON DEV)' };
 }
 
-// Merge live T3 threads assigned to this zone with its canonical real work history
+// Merge live agent sessions assigned to this zone with its canonical real work history
 export function buildZoneInspectorData(roomId, allAgents = [], actorRoomMap = null) {
   const sec = SECTION_IDENTITY[roomId];
   if (!sec) return null;

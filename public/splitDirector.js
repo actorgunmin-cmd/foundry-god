@@ -524,7 +524,7 @@ export class SplitDirector {
 
   _getCycleState(agent, slotIdx = 0) {
     const id = agent?.id || 'default';
-    // Keyed directly to the REAL live T3 turn_item_id + mission + tool action!
+    // Keyed directly to the REAL live session step id + mission + tool action!
     const sig = `${agent?.liveStepId || ''}|${agent?.mission || ''}|${agent?.phase || ''}|${agent?.activity?.action || ''}|${agent?.activity?.detail || ''}`;
     const detIdx = this._hashStr(sig) % 50;
     const wantMicro = this._shouldShowMicroForLiveAction(agent);
@@ -533,7 +533,7 @@ export class SplitDirector {
       st = { lastSig: sig, showMicro: wantMicro, cutIndex: detIdx, flash: 0 };
       this.paneCycleMap.set(id, st);
     } else if (st.lastSig !== sig) {
-      // ONLY transition when a REAL new turn item / tool / step occurs in T3's SQLite DB!
+      // ONLY transition when a REAL new turn item / tool / step occurs in the local session logs!
       st.lastSig = sig;
       st.cutIndex = detIdx;
       st.showMicro = wantMicro;

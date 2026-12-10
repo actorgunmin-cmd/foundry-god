@@ -22,3 +22,4 @@ ARCHIPELAGO_LAYOUT_PREVIEW.png
 .DS_Store
 Thumbs.db
 *.log
+.foundry-sources.json

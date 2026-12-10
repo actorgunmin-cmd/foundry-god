@@ -140,7 +140,7 @@ class CinematicAudio {
 
       if (pos === 0) this.playPadChord(ch.pad, 2.25, 0.042);
 
-      // Keep first 2 bars ambient during T3 chat typing, then drop the sleek pulse!
+      // Keep first 2 bars ambient during agent chat typing, then drop the sleek pulse!
       if (this.step >= 32) {
         if (pos === 0 || pos === 8 || (pos === 14 && bar % 2 === 1)) this.kick(0.22);
         if (pos % 4 === 2) this.hat(0.028);
@@ -149,7 +149,7 @@ class CinematicAudio {
           this.glassPluck(ch.arp[Math.floor(pos / 3) % ch.arp.length], 0.036);
         }
       } else {
-        // Minimal atmospheric sub pulse during opening T3 chat typing
+        // Minimal atmospheric sub pulse during opening agent chat typing
         if (pos === 0) this.subBass(ch.bass, 0.55, 0.09);
       }
       this.step++;
@@ -298,9 +298,9 @@ function buildTrailerState(phase = 'active') {
 }
 
 // ════════════════════════════════════════════════════════════════
-// ACT 1 (0:00 -> 0:09.2): AUTHENTIC T3 CODE REAL CHAT UI -> SMOOTH CROSS-DISSOLVE!
+// ACT 1 (0:00 -> 0:09.2): MULTI-AGENT CHAT UI -> SMOOTH CROSS-DISSOLVE!
 // ════════════════════════════════════════════════════════════════
-function drawRealT3ChatDissolve(t, audio, flags) {
+function drawAgentChatDissolve(t, audio, flags) {
   if (t >= 9.4) return;
   // Smooth dissolve out from 7.8s -> 9.4s with gentle zoom-in into the world!
   const dissolve = t > 7.8 ? Math.max(0, 1 - (t - 7.8) / 1.6) : 1;
@@ -312,17 +312,17 @@ function drawRealT3ChatDissolve(t, audio, flags) {
   ctx.scale(zoom, zoom);
   ctx.translate(-W / 2, -H / 2);
 
-  // Authentic T3 Code App Shell (#0E0F12 dark obsidian)
+  // Agent Console App Shell (#0E0F12 dark obsidian)
   ctx.fillStyle = '#0E0F13';
   ctx.fillRect(0, 0, W, H);
 
-  // Left T3 Sidebar (216px wide)
+  // Left Sidebar (216px wide)
   ctx.fillStyle = '#12141A';
   ctx.fillRect(0, 0, 216, H);
   ctx.fillStyle = '#1F232E';
   ctx.fillRect(216, 0, 1, H);
 
-  // Window traffic dots + "T3 Code" header
+  // Window traffic dots + "Agent Console" header
   const dots = ['#EF4444', '#F59E0B', '#22C55E'];
   dots.forEach((col, i) => {
     ctx.fillStyle = col;
@@ -330,7 +330,7 @@ function drawRealT3ChatDissolve(t, audio, flags) {
   });
   ctx.fillStyle = '#E2E8F0';
   ctx.font = '700 13px "JetBrains Mono", monospace';
-  ctx.fillText('T3 Code', 72, 26);
+  ctx.fillText('Agent Console', 72, 26);
 
   // Sidebar Projects & Real Threads!
   const sidebarItems = [
@@ -372,7 +372,7 @@ function drawRealT3ChatDissolve(t, audio, flags) {
     sy += 54;
   }
 
-  // Main T3 Chat Column (x = 217 .. 960)
+  // Main Chat Column (x = 217 .. 960)
   ctx.fillStyle = '#161922';
   ctx.fillRect(217, 0, W - 217, 46);
   ctx.fillStyle = '#1F232E';
@@ -382,7 +382,7 @@ function drawRealT3ChatDissolve(t, audio, flags) {
   ctx.font = '700 14px "Pretendard", sans-serif';
   ctx.fillText('멀티 에이전트 오케스트레이션 — Higgsfield MCP × Three.js', 240, 28);
 
-  // Live Multi-Agent Message Bubbles Appearing in Real T3 Chat Thread!
+  // Live Multi-Agent Message Bubbles Appearing in the Chat Thread!
   const messages = [
     {
       at: 0.4, role: 'user',
@@ -481,7 +481,7 @@ function drawRealT3ChatDissolve(t, audio, flags) {
     }
   }
 
-  // Bottom T3 Composer Bar
+  // Bottom Composer Bar
   drawRoundedRect(ctx, 240, H - 64, 686, 46, 10);
   ctx.fillStyle = '#171A24';
   ctx.fill();
@@ -816,9 +816,9 @@ async function runTrailer() {
   function frame() {
     const t = (performance.now() - startMs) / 1000;
 
-    let captionTitle = 'T3 CODE LIVE';
+    let captionTitle = 'AGENT CHAT LIVE';
     let captionSub = '클로드 · 제미나이 · 코덱스 오케스트레이션';
-    let statusPill = { text: '⚡ T3 채팅에서 작업 하달 중', color: '#76B900' };
+    let statusPill = { text: '⚡ 에이전트 채팅에서 작업 하달 중', color: '#76B900' };
     let telemetry = null;
     const tokenStats = {
       claudeTask: 'SKILL.md → Higgsfield 로토', claudeCtx: 48,
@@ -826,7 +826,7 @@ async function runTrailer() {
       codexTask:  '빌드 · 깃허브 PR 준비',         codexCtx: 36
     };
 
-    // ── ACT 1 -> ACT 2: T3 CHAT DISSOLVES INTO THREE.JS / HIGGSFIELD MCP 3D SKILL FORGE (7.6s -> 15.0s) ──
+    // ── ACT 1 -> ACT 2: AGENT CHAT DISSOLVES INTO THREE.JS / HIGGSFIELD MCP 3D SKILL FORGE (7.6s -> 15.0s) ──
     if (t >= 7.6) {
       once('dissolve-3d', () => {
         engine.syncState(buildTrailerState('active'));
@@ -1036,7 +1036,7 @@ async function runTrailer() {
     }
 
     draw4x3Frame(t, engine, assets, captionTitle, captionSub, statusPill, telemetry, tokenStats);
-    drawRealT3ChatDissolve(t, audio, chatFlags);
+    drawAgentChatDissolve(t, audio, chatFlags);
 
     if (t >= DURATION_SEC) {
       recorder.stop();

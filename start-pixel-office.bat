@@ -1,7 +1,7 @@
 @echo off
-title T3 Code Pixel Office
+title FOUNDRY GOD
 cd /d "%~dp0"
-echo Starting T3 Code Pixel Office on http://127.0.0.1:3377 ...
+echo Starting FOUNDRY GOD on http://127.0.0.1:3377 ...
 start "" http://127.0.0.1:3377
 node server.js
 pause

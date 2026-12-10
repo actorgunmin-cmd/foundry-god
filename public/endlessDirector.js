@@ -1,6 +1,6 @@
 // FOUNDRY GOD — 5-Hour Endless Real-Task-to-Fantasy Director & Live 3D Work Projection Engine
 // Designed for 1-to-5-hour non-stop Claude / Gemini / Codex / Hermes marathons:
-// - Maps REAL live T3 Code thread titles, tool calls & context into 12 Fantasy Work Domains
+// - Maps REAL live Claude / Codex / Gemini session titles, tool calls & context into 12 Fantasy Work Domains
 //   (e.g., 3D Modeling -> Rotating Live 3D Wireframe Sculpture Forge with Orbiting Sculpting Lasers!)
 // - Procedurally composes 3,600+ non-repeating dramatic fantasy events (20 Realms x 12 Domains x 15 Modifiers)
 // - Drives a continuous 5-Hour Marathon Act & Sky Biome Progression (Dawn -> Sunset -> Cyber Night -> Blood Moon -> Cosmic Aurora)

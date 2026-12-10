@@ -1,7 +1,7 @@
 # ARCHIPELAGO WORLD SPEC — 천공 군도 「대분열 이후」 (Opus 아트 디렉터 · xhigh)
 
 > **한 줄 요약**: 72×72 네모 성채를 깨서 104×104 하늘에 흩뿌린다. 12구역 + 허브 1 = **13개 부유 유닛**, 섬 면적 27.4%, 공허(별·구름 심연) **70.6%**.
-> 섬마다 실루엣·외벽·하부 절벽·고도·흔들림이 모두 다르고, 다리 5종 + 비다리 이동 4종으로 연결한다. 실시간 T3 작업량이 하늘 전체를 움직인다.
+> 섬마다 실루엣·외벽·하부 절벽·고도·흔들림이 모두 다르고, 다리 5종 + 비다리 이동 4종으로 연결한다. 실시간 에이전트 작업량이 하늘 전체를 움직인다.
 
 - 작성 원칙: **기존 소스 코드를 읽지 않고** 작성했다. 기존 API 이름(`IsoCamera`, `focusZone`, `ZONE_LAYOUTS`, `getFloorTile`, `getWallFace`, PixelPainter `px*` 프리미티브)은 `NEON_ISO_REBUILD_SPEC.md`와 `SECTION_IDENTITY_SPEC.md` 기준이다. 실제 코드와 다르면 **어댑터 1겹으로 흡수**하고 이 설계서의 수치는 바꾸지 않는다.
 - **이 문서의 좌표는 손으로 찍은 값이 아니다.** 전부 `tools/archipelago-layout-check.mjs`가 래스터화하고 검증한 결과다(오류 0, §2.6). 블록아웃 프리뷰는 `ARCHIPELAGO_LAYOUT_PREVIEW.png`.
@@ -13,7 +13,7 @@
 
 ## 0. 세계관 한 문단 — 「대분열(The Great Sundering)」
 
-T3 성채는 원래 72×72 네모 땅 하나였다. 에이전트가 12명을 넘던 날, 성채 지하의 **에테르 자이로**가 과부하로 폭주했고, 땅은 구역 경계를 따라 쪼개져 하늘로 떠올랐다. 지금 군도 중심에 떠 있는 **ZERO NEXUS(허브)**는 옛 성채 중앙 망루의 마지막 조각이다. 그래서 군도에서 유일하게 **성채 흉벽**을 두르고 있고, 그 아래에서 자이로가 아직 돌며 군도 전체를 띄운다. 몇몇 구역은 땅을 버리고 **비행선**이 되었다(z2 기함, z11 발사 캐리어). 버그 던전(z7)은 가장 무거운 죄를 지고 가장 낮은 고도로 가라앉았다. 이 로어는 아래 모든 설계 결정의 근거로 쓴다(허브=흉벽, 자이로 회전=작업량, 던전=최저 고도, 무너진 다리=에러).
+FOUNDRY 성채는 원래 72×72 네모 땅 하나였다. 에이전트가 12명을 넘던 날, 성채 지하의 **에테르 자이로**가 과부하로 폭주했고, 땅은 구역 경계를 따라 쪼개져 하늘로 떠올랐다. 지금 군도 중심에 떠 있는 **ZERO NEXUS(허브)**는 옛 성채 중앙 망루의 마지막 조각이다. 그래서 군도에서 유일하게 **성채 흉벽**을 두르고 있고, 그 아래에서 자이로가 아직 돌며 군도 전체를 띄운다. 몇몇 구역은 땅을 버리고 **비행선**이 되었다(z2 기함, z11 발사 캐리어). 버그 던전(z7)은 가장 무거운 죄를 지고 가장 낮은 고도로 가라앉았다. 이 로어는 아래 모든 설계 결정의 근거로 쓴다(허브=흉벽, 자이로 회전=작업량, 던전=최저 고도, 무너진 다리=에러).
 
 ### 0.1 유지 자산 vs 뒤집는 구조
 
@@ -452,7 +452,7 @@ export const BRIDGES = [   // pts는 섬 안쪽에서 시작/끝나는 축정렬
 export const TRANSIT = [
   { id:'T1', type:'TELEPORT_BEAM', a:'hub', b:'z7',  aTile:[45,45], bTile:[73,89] },   // 링 3×3 중심
   { id:'T2', type:'CABLE_GONDOLA', a:'z12', b:'z6',  aTile:[84,12], bTile:[93,14] },   // 역 2×2 좌상단
-  { id:'T3', type:'SKY_SHUTTLE',   loop:['hub','z9','z10','z7','z11','z6','z3'] },
+  { id:'S3', type:'SKY_SHUTTLE',   loop:['hub','z9','z10','z7','z11','z6','z3'] },
   { id:'T4', type:'DRONE_LIFT',    a:'z3',  b:'z2',  aTile:[12,20], bTile:[16,33] },
 ];
 export const SHUTTLE_DOCKS = { hub:[36,34], z9:[6,77], z10:[46,100], z7:[78,98], z11:[99,39], z6:[98,6], z3:[14,4] }; // 2×2 좌상단, 검증 완료
@@ -462,7 +462,7 @@ export const SHUTTLE_DOCKS = { hub:[36,34], z9:[6,77], z10:[46,100], z7:[78,98],
 |---|---|
 | **T1 텔레포트 광선** | 하늘에서 내리꽂는 6ap 폭 수직 광선(lighter α 0.35, 12f). 출발 시 에이전트 **Bayer 임계값 디졸브** 0.4s, 도착 링 확산 0.3s. 허브↔z7 비컨은 평소에도 희미한 광선을 유지한다(랜드마크). **라우팅 1순위(에러→z7)는 어디서든 즉시 이 광선으로 소환**되고 z7 링 `(72–74, 88–90)`에 도착한다. **2순위(컨텍스트≥90→z4)**는 녹색 잎 광선으로 z4 리프 포털 `(34–35, 72–73)`에 도착한다. |
 | **T2 케이블 곤돌라** | 역 z12 `(84–85, 12–13)` ↔ z6 `(93–94, 14–15)`, 양끝 파일런 40ap. 케이블 1ap×2, 처짐 18ap. 빨간 캐빈 12×14ap, **2인승**, 편도 6s, 15s 간격. **3순위(rate limit→z6)는 곤돌라를 타고 사우나 포드로 간다.** 도착 전에 429가 풀리면 그대로 돌아온다. |
-| **T3 스카이 셔틀** | 2대, 반주기 위상차. 순환 hub→z9→z10→z7→z11→z6→z3→hub. 도크 위 +24ap에서 호버하고, 순항 고도 184ap(=최고 섬 64+120). Catmull-Rom 경로, 6타일/s, 정박 4s, **6인승**. 40×24ap 스프라이트, 로터 4f, 승강 램프 3f. |
+| **S3 스카이 셔틀** | 2대, 반주기 위상차. 순환 hub→z9→z10→z7→z11→z6→z3→hub. 도크 위 +24ap에서 호버하고, 순항 고도 184ap(=최고 섬 64+120). Catmull-Rom 경로, 6타일/s, 정박 4s, **6인승**. 40×24ap 스프라이트, 로터 4f, 승강 램프 3f. |
 | **T4 드론 리프트** | z3 `(12–13, 20–21)` ↔ z2 `(16–17, 33–34)`. 1인승 화물 드론이 에이전트를 **갈고리로 매달고** 3s 비행한다(귀여움 담당). |
 
 ### 6.5 내비게이션 (`archNav.js`)
@@ -517,7 +517,7 @@ const BOB = { hub:{A:1,T:9}, z2:{A:4,T:5.2}, z11:{A:3,T:6}, z6:{A:3,T:4.5}, z9:{
 
 - 오프셋은 `round(cam × 계수)`로 정수 스냅한다. **시간대 4무드**는 로컬 시계로 정한다. DAWN 05–09(**모닝 브리핑과 동기화**: 카페 OPEN 점등), DAY 09–17(별 30%), DUSK 17–20(마젠타·주황), NIGHT 20–05(별 100%, 랜턴·현창 점등, 오로라 가능). 무드 전환은 90s 디더 크로스페이드.
 
-### D5. Aether Load — 실시간 T3 작업량이 하늘을 움직인다
+### D5. Aether Load — 실시간 에이전트 작업량이 하늘을 움직인다
 입력(서버 이벤트에서 집계, τ=8s 지수평활 + 히스테리시스): `activeAgents, toolCallsPerMin, errorRate5m, contextPeakPct, rateLimitedCount, tokensPerMin, prMerged, deployDone, testsGreenStreakMin`.
 
 | 출력 | 매핑 |
@@ -639,7 +639,7 @@ render.cloudSeaLineY(sx)        // 폭포 길이 계산용
 | `archTransit.js` | 셔틀 2·곤돌라·드론 리프트·텔레포트 액터 시뮬 + 스프라이트(`getAirSprites`), 탑승 시네마틱(D11) |
 | `archLife.js` | 보급 비행선, 에테르 고래(L2용 데이터를 `ARCH_STATE.sim.whale`로 노출, 그리기는 Neon 스카이가 함), 택배 드론 편대(이벤트 구동), 하늘 등불 |
 | `archFx.js` | 낙하 기둥 12, 물보라·안개·불티·증기·먼지 파티클 ≤600, 로켓 발사 시퀀스 fx, 번개 섬광 타이밍 |
-| `archTelemetry.js` | T3 이벤트 → Aether Load 지표(τ 8s, 히스테리시스) → `ARCH_STATE.sim.load`, 트리거(`launch`, `storm`, `aurora`, `b11*`, `hourglassFlip`, `lantern`, `supplyDrop`) emit |
+| `archTelemetry.js` | 로컬 세션 이벤트 → Aether Load 지표(τ 8s, 히스테리시스) → `ARCH_STATE.sim.load`, 트리거(`launch`, `storm`, `aurora`, `b11*`, `hourglassFlip`, `lantern`, `supplyDrop`) emit |
 | `archWind.js` | 바람장 → `ARCH_STATE.sim.wind` |
 | `archCinema.js` | 그랜드 투어 스플라인·레터박스·포토 모드(`camera.setOverride` 사용) |
 | **편집** `isoMinimap.js` | 군도 모드: 섬 실루엣(iso), 다리 1px 선(타입 색), 교통 점선, B11 상태, 셔틀·드론 점, 섬 클릭 → `focusZone` |
@@ -695,7 +695,7 @@ render.cloudSeaLineY(sx)        // 폭포 길이 계산용
 
 ## 부록 B. 파일 트리 (완료 시)
 ```
-t3-pixel-office/
+foundry-god/
   ARCHIPELAGO_WORLD_SPEC.md          ← 이 문서
   ARCHIPELAGO_LAYOUT_PREVIEW.png     ← 블록아웃 프리뷰(검증기 출력)
   tools/archipelago-layout-check.mjs ← 레이아웃 검증기 + 프리뷰 렌더러 (M0 후 archLayout.js import)
