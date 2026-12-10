@@ -50,6 +50,13 @@
           <div class="stage-wrap">
             <canvas id="office-canvas"></canvas>
 
+            <!-- Live Quantitative Telemetry Alert & Actionable Recovery Guide Pill (overlay inside stage-wrap — ZERO canvas resize!) -->
+            <div class="diag-guide-bar hidden" id="diag-guide-bar" role="status" aria-live="polite">
+              <span class="diag-badge" id="diag-badge">⚠️ 가이드</span>
+              <span class="diag-metric" id="diag-metric"></span>
+              <span class="diag-text" id="diag-text"></span>
+            </div>
+
             <!-- Minimalist Visualizer Controls (Top-Right: ONLY 5 essential controls, zero game clutter!) -->
             <div class="float-top-right">
               <button class="kairo-mini-btn active" id="btn-autocut" title="자동 라이브 연출 ON/OFF (1/2/3분할 · 세부 컷 자동 전환)">📡</button>

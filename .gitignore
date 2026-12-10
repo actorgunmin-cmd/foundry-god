@@ -12,6 +12,8 @@ cloudflared.exe
 
 # Recorded demo videos & local Windows helper scripts
 *.mp4
+# ...except the in-app Blender cinema sky background (31MB, required at runtime by archSky.js)
+!public/assets/arch-sky-cinema.mp4
 *.webm
 allow-phone-firewall.bat
 ARCHIPELAGO_LAYOUT_PREVIEW.png

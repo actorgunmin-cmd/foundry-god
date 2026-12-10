@@ -2718,16 +2718,6 @@ export function renderMissionScene(ctx, w, h, missionKey, time, assets, agent, s
   }
   if (showBanner) {
     drawMissionBanner(ctx, w, h, missionKey, agent, time);
-    // Dedicated "🏝️ 군도 복귀" button cleanly tucked at top-left below banner (NEVER covers bottom terminal boxes!)
-    const bx = 10, by = 46, bw = 58, bh = 16;
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-    ctx.fillRect(bx, by, bw, bh);
-    ctx.strokeStyle = '#76B900';
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
-    ctx.fillStyle = '#BEF264';
-    ctx.font = 'bold 7px "JetBrains Mono", monospace';
-    ctx.fillText('🏝️ 군도 복귀', bx + 5, by + 11);
 
     // Interactive toast feedback
     if (missionInteract.lastToastTimer > 0) {

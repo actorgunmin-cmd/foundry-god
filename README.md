@@ -18,7 +18,7 @@
 Node.js **22.5+** 만 있으면 `npm install` 없이(의존성 0개!) 바로 실행됩니다:
 
 ```bash
-git clone https://github.com/<YOUR_USER>/foundry-god.git
+git clone https://github.com/actorgunmin-cmd/foundry-god.git
 cd foundry-god
 node server.js
 ```
@@ -34,6 +34,7 @@ node server.js
   - **T3 Code 미설치 시 자동 폴백**: `~/.claude/projects/**/*.jsonl` (Claude Code) · `~/.codex/sessions/**/*.jsonl` (Codex CLI) 로컬 세션 로그를 읽기 전용으로 자동 추적
 - **100% 실시간 작업 연동 자동 연출 (80%+ 자동화)**
   - **0개 작업 중**: `104×104` 천공 부유 군도 (12개 컨셉 섬 + 거대 비행선 + 황금 지평선 + 활성 섬 빛기둥)
+  - **블렌더 시네마 하늘 배경**: `public/assets/arch-sky-cinema.mp4` 루프 영상(+ 즉시 표시용 `arch-sky-poster.jpg` 포스터 폴백) — 저장소에 포함되어 클론 즉시 재생됩니다
   - **1개 작업 중**: 해당 작업 전용 공간 풀스크린 자동 전환
   - **2개 동시 작업**: 상황별 **5종 2분할 시네마** (사선 격돌 컷 · 쌍둥이 마법 거울 · 협동 에너지 링크 · 전술 상하 레이더 · 시네마 필름스트립)
   - **3개+ 동시 작업**: **3분할 트리플 싱크** + 세션 완료 시 `✨ MISSION CLEAR!` 퇴장 연출

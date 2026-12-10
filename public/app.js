@@ -142,7 +142,11 @@ const el = {
   kairoTray: document.getElementById('kairo-tray'),
   kairoTrayTitle: document.getElementById('kairo-tray-title'),
   kairoTrayClose: document.getElementById('kairo-tray-close'),
-  projBarsWrap: document.getElementById('proj-bars-wrap')
+  projBarsWrap: document.getElementById('proj-bars-wrap'),
+  diagGuideBar: document.getElementById('diag-guide-bar'),
+  diagBadge: document.getElementById('diag-badge'),
+  diagMetric: document.getElementById('diag-metric'),
+  diagText: document.getElementById('diag-text')
 };
 
 const WEATHER_UI = {
@@ -421,7 +425,7 @@ function setTicker(text) {
 
 function openTray(groupKey) {
   if (!el.kairoTray) return;
-  const titles = { powers: '⚡ 신의 권능 (10종)', events: '🌪️ 실시간 사건·날씨 (13종)', worlds: '🌍 전체 세계관 & 월드 (24종 + 166씬)' };
+  const titles = { powers: '⚡ 신의 권능 (10종)', events: '🌪️ 실시간 사건·날씨 (13종)', worlds: '🌍 전체 세계관 & 월드 (26종)' };
   el.kairoTrayTitle.textContent = titles[groupKey] || '메뉴';
   el.kairoTray.querySelectorAll('.tray-group').forEach((g) => {
     g.classList.toggle('hidden', g.getAttribute('data-tray') !== groupKey);
@@ -951,20 +955,50 @@ function applyState(state) {
   const gpuLoad = Math.min(99, 14 + (s.working || 0) * 24 + Math.round(maxCtx * 0.25));
   if (el.telLoad) el.telLoad.textContent = `${gpuLoad}%`;
   if (el.telCtx) { el.telCtx.textContent = `${maxCtx}%`; el.telCtx.classList.toggle('hot', maxCtx >= 75); }
-  if (el.telTok) { el.telTok.textContent = `${ws.tokenBurnRate ?? 15}%`; el.telTok.classList.toggle('hot', (ws.tokenBurnRate || 0) >= 65); }
+  if (el.telTok) {
+    const actIdx = ws.activityIndex ?? ws.tokenBurnRate ?? 15;
+    el.telTok.textContent = `${actIdx}%`;
+    el.telTok.classList.toggle('hot', actIdx >= 75);
+  }
 
-  // Update Kairosoft Power/Context meter ("마력") & White/Blue Live Cause Ticker!
+  // Render Live Quantitative Telemetry Alert & Actionable Recovery Guide Bar!
+  if (el.diagGuideBar) {
+    const diags = Array.isArray(ws.diagnostics) ? ws.diagnostics : [];
+    if (diags.length > 0) {
+      const top = diags[0];
+      el.diagGuideBar.classList.remove('hidden', 'level-error', 'level-warn');
+      el.diagGuideBar.classList.add(top.level === 'error' ? 'level-error' : 'level-warn');
+      if (el.diagBadge) el.diagBadge.textContent = top.level === 'error' ? '🚨 과부하 가이드' : '⚠️ 진단 가이드';
+      if (el.diagMetric) el.diagMetric.textContent = top.metric;
+      if (el.diagText) el.diagText.textContent = diags.length > 1 ? `${top.guide} (외 ${diags.length - 1}건)` : top.guide;
+    } else {
+      el.diagGuideBar.classList.add('hidden');
+    }
+  }
+
+  // Update Kairosoft Power/Context meter ("마력") & Live Cause Ticker (P1 #6: strictly attribute subagents to their parent!)
   const powerScore = (rpg.state.totalXp || 120) * 8 + maxCtx * 35 + (s.todayRuns || 0) * 12;
   if (el.kairoPowerVal) el.kairoPowerVal.textContent = String(powerScore);
   if (el.kairoPowerFill) el.kairoPowerFill.style.width = `${Math.min(100, Math.max(12, maxCtx))}%`;
 
-  const activeAgent = combined.find((a) => a.isBusy) || combined[0];
+  const trimEllip = (str, n) => {
+    const t = String(str || '').trim();
+    return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t;
+  };
+  const activeAgent = (state.agents || []).find((a) => a.isBusy) || combined.find((a) => a.isBusy) || combined[0];
+  const activeSubs = (state.subagents || []).filter((sub) => sub.isBusy);
+  const ownedSubs = activeAgent ? activeSubs.filter((sub) => sub.parentThreadId === activeAgent.id) : [];
+  const listForTicker = ownedSubs.length > 0 ? ownedSubs : activeSubs;
+  const subPrefix = ownedSubs.length > 0 ? `🤝 합류 서브(${ownedSubs.length})` : `🤝 실행 중 서브(${activeSubs.length})`;
+  const subSummary = listForTicker.length > 0
+    ? ` │ ${subPrefix}: ${listForTicker.slice(0, 3).map((sub) => `${(BRAND_THEMES[sub.provider] || BRAND_THEMES.gemini).glyph}${(BRAND_THEMES[sub.provider] || BRAND_THEMES.gemini).koName}(${trimEllip(sub.title || sub.model, 14)})`).join(', ')}`
+    : '';
   if (ws.alertReason) {
-    setTicker(`🚨 ${ws.weatherLabel || '경보'} — 원인: ${ws.alertReason}`);
+    setTicker(`🚨 ${ws.weatherLabel || '경보'} — 원인: ${ws.alertReason}${subSummary}`);
   } else if (activeAgent) {
     const pMeta = PHASE_META[activeAgent.phase] || { icon: '⚡', label: '작업' };
     const etaTail = activeAgent.eta?.label ? ` · ${activeAgent.eta.label}` : '';
-    setTicker(`${pMeta.icon} [${BRAND_THEMES[activeAgent.provider]?.koName || activeAgent.provider}] ${activeAgent.title} — ${activeAgent.activity?.label || '실행 중'} (CTX ${activeAgent.contextPct || 20}%${etaTail})`);
+    setTicker(`${pMeta.icon} [${BRAND_THEMES[activeAgent.provider]?.koName || activeAgent.provider}] ${activeAgent.title} — ${activeAgent.activity?.label || '실행 중'} (CTX ${activeAgent.contextPct || 20}%${etaTail})${subSummary}`);
   }
 
   if (selectedId) {

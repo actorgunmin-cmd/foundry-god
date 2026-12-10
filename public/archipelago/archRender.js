@@ -153,10 +153,7 @@ export class ArchipelagoRenderer {
     const hhPx = cam.hhPx;
     const zoom = hwPx / 16;
     ARCH_STATE.render.activeHwPx = hwPx;
-
-    const dtEvo = this.lastTime > 0 ? Math.min(0.15, Math.max(0.001, t - this.lastTime)) : 0.016;
     this.lastTime = t;
-    this.evolution.update(dtEvo, this.maps.islands, actors);
 
     if (this.lastHwPx !== hwPx) {
       floorCache.clear();

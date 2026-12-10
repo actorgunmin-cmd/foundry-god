@@ -240,19 +240,56 @@ export class SplitDirector {
       return { action: 'none' };
     }
 
-    const allBusy = (allAgents || []).filter((a) => a.isBusy || a.state === 'error' || a.state === 'waiting_user');
-    // Match subagents STRICTLY by exact parentThreadId (Fable P1 #5: never attach to unrelated parents or drop orphans!)
-    const parents = allBusy.filter((a) => !a.isSubagent).map((p) => ({ ...p, mission: resolveMissionForAgent(p), subagents: [] }));
+    const allList = allAgents || [];
+    const byId = new Map(allList.map((a) => [a.id, a]));
+    const allBusy = allList.filter((a) => a.isBusy || a.state === 'error' || a.state === 'waiting_user');
+
+    // P0 #2 fix: Walk parentThreadId chain across ALL agents (including idle/celebrating parents!)
+    // so an idle parent with a busy child subagent is promoted to the pane host & bundles its subagents inside!
+    const resolveRootParent = (sub) => {
+      let cur = sub;
+      const seen = new Set([sub.id]);
+      while (cur?.parentThreadId && !seen.has(cur.parentThreadId)) {
+        const up = byId.get(cur.parentThreadId);
+        if (!up) break;
+        seen.add(up.id);
+        cur = up;
+        if (!cur.isSubagent) return cur;
+      }
+      return cur !== sub ? cur : null;
+    };
+
+    const parentMap = new Map();
+    for (const a of allBusy) {
+      if (!a.isSubagent) {
+        parentMap.set(a.id, { ...a, mission: resolveMissionForAgent(a), subagents: [] });
+      }
+    }
     const orphanSubs = [];
     for (const sub of allBusy.filter((a) => a.isSubagent)) {
-      const host = sub.parentThreadId ? parents.find((p) => p.id === sub.parentThreadId) : null;
-      if (host) {
+      const root = resolveRootParent(sub);
+      if (root) {
+        let host = parentMap.get(root.id);
+        if (!host) {
+          // Promote delegating/idle parent to host pane so its subagent stays cleanly bundled inside it!
+          host = {
+            ...root,
+            isBusy: true,
+            state: root.state === 'error' ? 'error' : 'delegating',
+            mission: resolveMissionForAgent(sub.mission && sub.mission !== 'hq' ? sub : root),
+            activity: sub.activity || root.activity,
+            liveStepId: sub.liveStepId || root.liveStepId,
+            subagents: []
+          };
+          parentMap.set(root.id, host);
+        }
         host.subagents.push(sub);
         if (!host.inspectedImage && sub.inspectedImage) host.inspectedImage = sub.inspectedImage;
       } else {
         orphanSubs.push({ ...sub, mission: resolveMissionForAgent(sub), subagents: [] });
       }
     }
+    const parents = [...parentMap.values()];
     const busy = [...parents, ...orphanSubs];
     // Respect queue-chip pinned priority order (Fable P1 #7)
     if (this.pinnedIds.length > 0) {
@@ -301,42 +338,84 @@ export class SplitDirector {
     if (visible.length >= 3) {
       this.idleGraceTimer = 0;
       const top3 = visible.slice(0, 3);
-      const key = `triple:${top3.map((p) => p.agent.id).join(':')}`;
+      const anyCombat = top3.some((p) => p.agent?.state === 'error' || p.agent?.phase === 'debug_combat' || p.agent?.mission === 'bug_arena' || p.agent?.provider === 'hermes');
+      // P1 #13: Only include context-appropriate styles in automatic 10s rotation (no random combat shake on calm sessions!)
+      const tripleCycle = [
+        { mode: 'triple', styleId: 'triple_split', variant: 't_left' },
+        { mode: 'double', styleId: anyCombat ? 'slash_clash' : 'twin_mirrors', variant: null },
+        { mode: 'triple', styleId: 'triple_split', variant: 'cinema_top' },
+        { mode: 'double', styleId: 'tactical_radar', variant: null },
+        { mode: 'triple', styleId: 'triple_split', variant: 'triptych' },
+        { mode: 'double', styleId: 'filmstrip', variant: null }
+      ];
+      const baseKey = `tri:${top3.map((p) => p.agent.id).join(':')}:${anyCombat}`;
+      if (baseKey !== this.autoStyleBaseKey) {
+        this.autoStyleBaseKey = baseKey;
+        this.autoStyleOffset = 0;
+        this.autoStyleTimer = 0;
+      } else {
+        this.autoStyleTimer += dt;
+        if (this.autoStyleTimer >= 10.0) {
+          this.autoStyleTimer = 0;
+          this.autoStyleOffset = (this.autoStyleOffset + 1) % tripleCycle.length;
+        }
+      }
+      const pick = (this.styleOverride && this.styleOverride !== 'triple_split')
+        ? { mode: 'double', styleId: this.styleOverride, variant: null }
+        : tripleCycle[this.autoStyleOffset % tripleCycle.length];
+      this.tripleVariant = pick.variant || 't_left';
+      const key = `${pick.mode}:${pick.styleId}:${this.tripleVariant}:${top3.map((p) => p.agent.id).join(':')}`;
       if (!this.active || key !== this.lastAutoKey) {
         this.transitionT = 0;
+        this.shakeTimer = pick.styleId === 'slash_clash' ? 0.3 : 0;
         this.lastAutoKey = key;
       }
       this.active = true;
-      this.mode = 'triple';
-      this.styleId = 'triple_split';
-      this.panes = top3;
-      this.queue = busy.slice(3, 7);
-      return { action: 'director', mode: 'triple', styleId: 'triple_split' };
+      this.mode = pick.mode;
+      this.styleId = pick.styleId;
+      if (pick.mode === 'triple') {
+        this.panes = top3;
+        this.queue = busy.slice(3, 7);
+      } else {
+        this.panes = top3.slice(0, 2);
+        this.queue = [top3[2].agent, ...busy.slice(3, 6)];
+      }
+      return { action: 'director', mode: this.mode, styleId: this.styleId };
     }
 
     if (visible.length === 2) {
       this.idleGraceTimer = 0;
-      const twoSplitOrder = ['slash_clash', 'twin_mirrors', 'coop_link', 'tactical_radar', 'filmstrip'];
+      const a0 = visible[0].agent, a1 = visible[1].agent;
+      const isCombat = [a0, a1].some((x) => x?.state === 'error' || x?.phase === 'debug_combat' || x?.mission === 'bug_arena' || x?.provider === 'hermes');
+      const isCoop = (a0?.parentThreadId && a0.parentThreadId === a1?.id)
+        || (a1?.parentThreadId && a1.parentThreadId === a0?.id)
+        || (a0?.subagents?.length > 0) || (a1?.subagents?.length > 0);
+      // P1 #13: Rotate ONLY through semantically valid styles for this pair!
+      const eligible = [];
+      if (isCombat) eligible.push('slash_clash');
+      eligible.push('twin_mirrors');
+      if (isCoop) eligible.push('coop_link');
+      eligible.push('tactical_radar', 'filmstrip');
+
       let nextStyle;
       if (this.styleOverride && this.styleOverride !== 'triple_split') {
         nextStyle = this.styleOverride;
       } else {
-        const baseStyle = selectSplitStyle(visible[0].agent, visible[1].agent);
-        const baseKey = `${visible[0].agent.id}:${visible[1].agent.id}:${baseStyle}`;
+        const baseStyle = selectSplitStyle(a0, a1);
+        const baseKey = `${a0.id}:${a1.id}:${baseStyle}:${eligible.join(',')}`;
         if (baseKey !== this.autoStyleBaseKey) {
           this.autoStyleBaseKey = baseKey;
           this.autoStyleOffset = 0;
           this.autoStyleTimer = 0;
         } else {
-          // Automatically rotate through all 5 bespoke 2-split styles every 14s!
           this.autoStyleTimer += dt;
-          if (this.autoStyleTimer >= 14.0) {
+          if (this.autoStyleTimer >= 10.0) {
             this.autoStyleTimer = 0;
-            this.autoStyleOffset = (this.autoStyleOffset + 1) % twoSplitOrder.length;
+            this.autoStyleOffset = (this.autoStyleOffset + 1) % eligible.length;
           }
         }
-        const baseIdx = Math.max(0, twoSplitOrder.indexOf(baseStyle));
-        nextStyle = twoSplitOrder[(baseIdx + this.autoStyleOffset) % twoSplitOrder.length];
+        const baseIdx = Math.max(0, eligible.indexOf(baseStyle));
+        nextStyle = eligible[(baseIdx + this.autoStyleOffset) % eligible.length];
       }
       const key = `double:${visible[0].agent.id}:${visible[1].agent.id}:${nextStyle}`;
       if (!this.active || key !== this.lastAutoKey) {
@@ -473,19 +552,23 @@ export class SplitDirector {
     ctx.imageSmoothingEnabled = false;
 
     let detailLabel = '';
+    let microQuip = '';
     if (st.showMicro) {
       const micro = pickMicroScene(a.phase || 'thinking', st.cutIndex + slotIdx, `${a.microSceneHint || ''} ${a.title || ''} ${a.activity?.detail || ''}`);
-      renderMicroSceneStage(ctx, 448, 272, time + slotIdx * 0.35, micro, a, assets);
+      // Hide in-buffer edge badge so _drawCover NEVER clips Korean text; draw crisp native-DPR quote in _drawNameplate!
+      renderMicroSceneStage(ctx, 448, 272, time + slotIdx * 0.35, micro, a, assets, { hideBadge: true });
       detailLabel = `🔍 세부 컷 · ${micro.icon} ${micro.title}`;
+      microQuip = micro.quip || '';
     } else {
       renderMissionScene(ctx, 448, 272, mKey, time + slotIdx * 0.35, assets, a, false);
       const meta = MISSION_META[mKey] || { icon: '🎬', label: mKey };
       detailLabel = `${meta.icon} ${meta.label}`;
     }
 
-    // In-Space Animated Subagent Buddy! When this parent has active subagents, render them working right inside the SAME world!
+    // In-Space Animated Subagent Buddies! Render up to 2 attached subagents working right inside the SAME parent world!
     if (a.subagents && a.subagents.length > 0 && !pane.exiting) {
-      this._drawInSpaceSubagent(ctx, a, a.subagents[0], time, assets);
+      this._drawInSpaceSubagent(ctx, a, a.subagents[0], time, assets, 0);
+      if (a.subagents.length > 1) this._drawInSpaceSubagent(ctx, a, a.subagents[1], time, assets, 1);
     }
 
     // Crisp transition flash when switching World <-> Micro-Scene Detail Cut
@@ -518,7 +601,7 @@ export class SplitDirector {
       ctx.fillText('작업 완료 · 멋지게 퇴장하는 중...', 224, 150);
     }
     ctx.restore();
-    return { detailLabel, isMicro: st.showMicro, progressPct: (a.eta?.progressPct ?? a.contextPct ?? 45) / 100 };
+    return { detailLabel, microQuip, isMicro: st.showMicro, progressPct: (a.eta?.progressPct ?? a.contextPct ?? 45) / 100 };
   }
 
   render(ctx, cw, ch, time, assets, dpr = 1) {
@@ -585,9 +668,23 @@ export class SplitDirector {
     ctx.drawImage(buf, sx, sy, sw, sh, x, y, w, h);
   }
 
+  // Crisp pixel-accurate ellipsis truncation — NEVER uses fillText maxWidth horizontal squishing!
+  _ellipsize(ctx, text, maxW) {
+    const s = String(text || '');
+    if (!s || ctx.measureText(s).width <= maxW) return s;
+    const ell = '…';
+    let lo = 0, hi = s.length;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (ctx.measureText(s.slice(0, mid) + ell).width <= maxW) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo > 0 ? s.slice(0, lo).trimEnd() + ell : ell;
+  }
+
   _drawNameplate(ctx, x, y, w, h, agent, info, color, dpr, alignRight = false) {
     ctx.save();
-    ctx.fillStyle = 'rgba(7, 10, 18, 0.90)';
+    ctx.fillStyle = 'rgba(7, 10, 18, 0.92)';
     ctx.fillRect(x, y, w, h);
     ctx.strokeStyle = color;
     ctx.lineWidth = Math.max(1.5, 2 * dpr);
@@ -595,7 +692,7 @@ export class SplitDirector {
     ctx.fillStyle = color;
     ctx.fillRect(alignRight ? x + w - 4 * dpr : x, y, 4 * dpr, h);
 
-    // Real live task progress bar (driven by actual ETA progress, NEVER a fake slideshow timer!)
+    // Real live task progress bar
     if (typeof info?.progressPct === 'number') {
       ctx.fillStyle = 'rgba(255,255,255,0.12)';
       ctx.fillRect(x + 4 * dpr, y + h - 3 * dpr, w - 8 * dpr, 2 * dpr);
@@ -603,20 +700,59 @@ export class SplitDirector {
       ctx.fillRect(x + 4 * dpr, y + h - 3 * dpr, (w - 8 * dpr) * Math.max(0.08, Math.min(1, info.progressPct)), 2 * dpr);
     }
 
-    const pad = 9 * dpr;
-    const maxTxtW = Math.max(40 * dpr, w - pad * 2 - 4 * dpr);
+    const pad = 10 * dpr;
+    const maxTxtW = Math.max(48 * dpr, w - pad * 2 - 4 * dpr);
     ctx.textAlign = alignRight ? 'right' : 'left';
     const tx = alignRight ? x + w - pad : x + pad;
+    // P1 #11 fix: Show session title clearly on Line 1 so two sessions of the same provider are instantly distinguishable!
+    const titleShort = agent.title ? ` · ${agent.title}` : '';
     ctx.fillStyle = '#F8FAFC';
     ctx.font = `800 ${Math.round(11.5 * dpr)}px "Pretendard", "Malgun Gothic", sans-serif`;
-    ctx.fillText(`${getAgentDisplayName(agent)}  ·  ${info?.detailLabel || ''}`, tx, y + 16 * dpr, maxTxtW);
+    ctx.fillText(this._ellipsize(ctx, `${getAgentDisplayName(agent)}${titleShort}`, maxTxtW), tx, y + 16 * dpr);
     ctx.fillStyle = '#CBD5E1';
     ctx.font = `600 ${Math.round(9.8 * dpr)}px "Pretendard", "Malgun Gothic", sans-serif`;
-    const etaBit = agent.eta?.finishAt ? ` · ⏳ ${agent.eta.finishAt} 예정` : '';
+    const etaBit = agent.eta?.finishAt ? ` · ⏳ ${agent.eta.finishAt}` : '';
     const subCount = agent.subagents?.length || 0;
     const subBit = subCount > 0 ? ` · 🤝서브×${subCount}` : '';
-    const detail = agent.activity?.detail ? `${agent.activity.label} (${agent.activity.detail})` : (agent.activity?.label || '실시간 작업 중');
-    ctx.fillText(`${detail}${subBit}${etaBit}`, tx, y + 32 * dpr, maxTxtW);
+    const rawDetail = `${info?.detailLabel ? `${info.detailLabel} — ` : ''}${agent.activity?.detail || agent.activity?.label || '실시간 작업 중'}`;
+    const tail = `${subBit}${etaBit}`;
+    const tailW = tail ? ctx.measureText(tail).width : 0;
+    const mainDetail = this._ellipsize(ctx, rawDetail, Math.max(40 * dpr, maxTxtW - tailW));
+    ctx.fillText(`${mainDetail}${tail}`, tx, y + 32 * dpr);
+
+    // Explicit Subagent Roster Pill directly above nameplate — clean natural typography, ZERO squishing!
+    let topStackY = y - 5 * dpr;
+    if (subCount > 0) {
+      const subNames = agent.subagents.slice(0, 3).map((s) => {
+        const th = BRAND_THEMES[s.provider] || BRAND_THEMES.gemini;
+        const nm = (s.title || s.model || th.koName).slice(0, 14);
+        return `${th.glyph}${th.koName}(${nm})`;
+      }).join(' · ');
+      const rosterH = Math.round(21 * dpr);
+      const ry = topStackY - rosterH;
+      ctx.fillStyle = 'rgba(11, 16, 30, 0.94)';
+      ctx.fillRect(x, ry, w, rosterH);
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = Math.max(1, 1.4 * dpr);
+      ctx.strokeRect(x, ry, w, rosterH);
+      ctx.fillStyle = '#FEF08A';
+      ctx.font = `700 ${Math.round(9.8 * dpr)}px "Pretendard", "Malgun Gothic", sans-serif`;
+      ctx.fillText(this._ellipsize(ctx, `🤝 합류 서브(${subCount}): ${subNames}`, maxTxtW), tx, ry + 14 * dpr);
+      topStackY = ry - 5 * dpr;
+    }
+
+    // Crisp native-DPR Micro-Scene Quote Pill cleanly ellipsized (ZERO text clipping or squishing!)
+    if (info?.microQuip) {
+      const qH = Math.round(21 * dpr);
+      const qy = topStackY - qH;
+      ctx.fillStyle = '#FFF3D6';
+      ctx.fillRect(x, qy, w, qH);
+      ctx.fillStyle = color;
+      ctx.fillRect(alignRight ? x + w - 3 * dpr : x, qy, 3 * dpr, qH);
+      ctx.fillStyle = '#1E1B2E';
+      ctx.font = `700 ${Math.round(10.0 * dpr)}px "Pretendard", "Malgun Gothic", sans-serif`;
+      ctx.fillText(this._ellipsize(ctx, `💬 "${info.microQuip}"`, maxTxtW), tx, qy + 14 * dpr);
+    }
     ctx.restore();
   }
 
@@ -637,13 +773,15 @@ export class SplitDirector {
     return entry.loaded ? entry.img : null;
   }
 
-  // Draw an animated pixel Subagent Buddy working inside the Parent's space with glowing energy link!
-  _drawInSpaceSubagent(ctx, parent, sub, time, assets) {
+  // P1 #9 fix: Keep in-space subagent buddies near center-safe zone so narrow cropped panes never clip them!
+  _drawInSpaceSubagent(ctx, parent, sub, time, assets, subIdx = 0) {
     const colP = getProvColor(parent);
     const colS = getProvColor(sub);
-    const sx = 356 + Math.sin(time * 2.2) * 10;
-    const sy = 188 + Math.cos(time * 3.4) * 5;
-    const px = 210, py = 180;
+    const baseSx = subIdx === 0 ? 286 : 164;
+    const baseSy = subIdx === 0 ? 182 : 178;
+    const sx = baseSx + Math.sin(time * 2.2 + subIdx * 1.9) * 6;
+    const sy = baseSy + Math.cos(time * 3.4 + subIdx * 1.4) * 4;
+    const px = 224, py = 180;
 
     // Flowing photon collaboration arc from Parent -> Subagent Buddy
     ctx.save();
@@ -700,7 +838,7 @@ export class SplitDirector {
     ctx.restore();
   }
 
-  // Draw Native-DPR Crisp Floating Inspected-Image Speech-Bubbles clamped safely inside viewport (Fable TOP 3 #1!)
+  // P1 #8 fix: Anchor each pane's Inspected-Image Speech-Bubble INSIDE its own actual hitPane rect + clean _ellipsize header!
   _drawAllLiveImageBubbles(ctx, cw, ch, time, dpr) {
     const seen = new Set();
     let drawn = 0;
@@ -713,14 +851,17 @@ export class SplitDirector {
       if (!img) continue;
       seen.add(imgMeta.url);
 
-      const margin = Math.round(16 * dpr);
-      // Responsive width clamp so two bubbles never collide on narrower screens (Fable P1 #8!)
-      const bw = Math.min(Math.round(204 * dpr), Math.max(120 * dpr, Math.floor((cw - margin * 3) / 2)));
-      const bh = Math.round(bw * (134 / 204));
-      // Anchor each bubble to ITS OWN PANE side: single -> upper-right; split -> pane 0 on LEFT, pane 1+ on RIGHT!
-      const onLeft = this.mode !== 'single' && i === 0;
-      const bx = onLeft ? margin : Math.max(margin, cw - bw - margin);
-      const by = Math.round((56 + Math.sin(time * 2.2 + i) * 3) * dpr);
+      const paneRect = this.hitPanes[i]?.rect || { x: 0, y: 0, w: cw, h: ch };
+      const margin = Math.round(12 * dpr);
+      const maxBw = Math.max(110 * dpr, Math.min(Math.round(196 * dpr), paneRect.w * 0.44));
+      const bw = Math.round(maxBw);
+      const bh = Math.min(Math.round(bw * (126 / 196)), Math.max(72 * dpr, Math.round(paneRect.h * 0.48)));
+      // Place cleanly in upper-left of pane 0 or upper-right of pane 1+, strictly clamped inside THAT pane's rect!
+      const preferLeft = (this.mode !== 'single' && i === 0);
+      const rawBx = preferLeft ? (paneRect.x + margin) : (paneRect.x + paneRect.w - bw - margin);
+      const bx = Math.max(paneRect.x + 6 * dpr, Math.min(paneRect.x + paneRect.w - bw - 6 * dpr, rawBx));
+      const baseTop = Math.max(paneRect.y + margin, (paneRect.y < 36 * dpr ? 44 * dpr : paneRect.y + margin));
+      const by = Math.round(Math.min(paneRect.y + paneRect.h - bh - 56 * dpr, baseTop) + Math.sin(time * 2.2 + i) * 2 * dpr);
       const color = getProvColor(pane.agent);
 
       ctx.save();
@@ -730,32 +871,29 @@ export class SplitDirector {
       ctx.lineWidth = 2 * dpr;
       ctx.strokeRect(bx, by, bw, bh);
 
-      // Clean comic speech-bubble pointer tail pointing down-left toward the working agent
       ctx.fillStyle = 'rgba(6, 10, 20, 0.94)';
       ctx.beginPath();
-      ctx.moveTo(bx + 22 * dpr, by + bh);
-      ctx.lineTo(bx + 8 * dpr, by + bh + 14 * dpr);
-      ctx.lineTo(bx + 42 * dpr, by + bh);
+      ctx.moveTo(bx + 20 * dpr, by + bh);
+      ctx.lineTo(bx + 8 * dpr, by + bh + 11 * dpr);
+      ctx.lineTo(bx + 36 * dpr, by + bh);
       ctx.closePath();
       ctx.fill();
       ctx.strokeStyle = color;
-      ctx.lineWidth = 1.8 * dpr;
+      ctx.lineWidth = 1.6 * dpr;
       ctx.beginPath();
-      ctx.moveTo(bx + 22 * dpr, by + bh); ctx.lineTo(bx + 8 * dpr, by + bh + 14 * dpr); ctx.lineTo(bx + 42 * dpr, by + bh);
+      ctx.moveTo(bx + 20 * dpr, by + bh); ctx.lineTo(bx + 8 * dpr, by + bh + 11 * dpr); ctx.lineTo(bx + 36 * dpr, by + bh);
       ctx.stroke();
 
-      // Razor-sharp native-DPR 11.5px filename header (ZERO blur!)
-      const headH = Math.round(22 * dpr);
+      const headH = Math.round(21 * dpr);
       ctx.fillStyle = 'rgba(15, 23, 42, 0.98)';
       ctx.fillRect(bx + dpr, by + dpr, bw - 2 * dpr, headH);
       ctx.fillStyle = '#7DD3FC';
-      ctx.font = `800 ${Math.round(11 * dpr)}px "JetBrains Mono", "Pretendard", sans-serif`;
+      ctx.font = `800 ${Math.round(10.5 * dpr)}px "JetBrains Mono", "Pretendard", sans-serif`;
       ctx.textAlign = 'left';
-      ctx.fillText(`👁️ ${(imgMeta.name || 'image').slice(0, 22)}`, bx + 8 * dpr, by + 15 * dpr, bw - 16 * dpr);
+      ctx.fillText(this._ellipsize(ctx, `👁️ ${imgMeta.name || 'image'}`, bw - 16 * dpr), bx + 8 * dpr, by + 14.5 * dpr);
 
-      // Crisp aspect-preserving live image thumbnail
-      const pad = Math.round(5 * dpr);
-      const innerW = bw - pad * 2, innerH = bh - headH - pad * 2;
+      const pad = Math.round(4 * dpr);
+      const innerW = bw - pad * 2, innerH = Math.max(16 * dpr, bh - headH - pad * 2);
       const ir = img.width / Math.max(1, img.height);
       const br = innerW / Math.max(1, innerH);
       let dw = innerW, dh = innerH;
@@ -783,16 +921,38 @@ export class SplitDirector {
     this._drawNameplate(ctx, 16 * dpr, ch - 58 * dpr, npW, 44 * dpr, a, info, col, dpr, false);
   }
 
-  // ── 6) 3-SPLIT TRIPLE-PANEL LIVE CINEMA (50% Hero Left + 50% Top-Right + 50% Bottom-Right!) ──
+  // ── 6) 3-SPLIT TRIPLE-PANEL LIVE CINEMA (3 Varied Dynamic Layouts: T-Left / Cinema-Top / Vertical Triptych!) ──
   _drawTripleSplit(ctx, cw, ch, time, dpr, ease, panes, infos) {
     const midX = Math.round(cw * 0.5);
     const midY = Math.round(ch * 0.5);
     const gap = Math.round(6 * dpr);
+    const variant = this.tripleVariant || 't_left';
 
-    const rA = { x: 0, y: 0, w: midX - gap / 2, h: ch };
-    const rB = { x: midX + gap / 2, y: 0, w: cw - midX - gap / 2, h: midY - gap / 2 };
-    const rC = { x: midX + gap / 2, y: midY + gap / 2, w: cw - midX - gap / 2, h: ch - midY - gap / 2 };
-    const rects = [rA, rB, rC];
+    let rects;
+    let badgePos = { x: midX, y: midY };
+    if (variant === 'cinema_top') {
+      const topH = Math.round(ch * 0.54);
+      rects = [
+        { x: 0, y: 0, w: cw, h: topH - gap / 2 },
+        { x: 0, y: topH + gap / 2, w: midX - gap / 2, h: ch - topH - gap / 2 },
+        { x: midX + gap / 2, y: topH + gap / 2, w: cw - midX - gap / 2, h: ch - topH - gap / 2 }
+      ];
+      badgePos = { x: midX, y: topH };
+    } else if (variant === 'triptych') {
+      const colW = Math.round((cw - gap * 2) / 3);
+      rects = [
+        { x: 0, y: 0, w: colW, h: ch },
+        { x: colW + gap, y: 0, w: colW, h: ch },
+        { x: (colW + gap) * 2, y: 0, w: cw - (colW + gap) * 2, h: ch }
+      ];
+      badgePos = { x: midX, y: Math.round(28 * dpr) };
+    } else {
+      rects = [
+        { x: 0, y: 0, w: midX - gap / 2, h: ch },
+        { x: midX + gap / 2, y: 0, w: cw - midX - gap / 2, h: midY - gap / 2 },
+        { x: midX + gap / 2, y: midY + gap / 2, w: cw - midX - gap / 2, h: ch - midY - gap / 2 }
+      ];
+    }
 
     ctx.fillStyle = '#050810';
     ctx.fillRect(0, 0, cw, ch);
@@ -815,30 +975,11 @@ export class SplitDirector {
       ctx.strokeRect(dx + dpr, dy + dpr, dw - 2 * dpr, dh - 2 * dpr);
 
       const npW = Math.min(dw - 20 * dpr, 300 * dpr);
-      // Right-align Top-Right pane nameplate so it NEVER touches the center "LIVE ×3 TRIPLE" junction badge!
-      const alignRight = (i === 1);
+      const alignRight = (variant === 't_left' && i === 1);
       const npX = alignRight ? (dx + dw - npW - 10 * dpr) : (dx + 10 * dpr);
       this._drawNameplate(ctx, npX, dy + dh - 50 * dpr, npW, 42 * dpr, pane.agent, infos[i], pane.exiting ? '#FACC15' : col, dpr, alignRight);
       this.hitPanes.push({ agent: pane.agent, rect: r });
     }
-
-    // Glowing Tri-Color T-Junction Emblem right at (midX, midY)!
-    const bw = 136 * dpr, bh = 26 * dpr;
-    ctx.save();
-    ctx.fillStyle = '#070B14';
-    ctx.fillRect(midX - bw / 2, midY - bh / 2, bw, bh);
-    const tg = ctx.createLinearGradient(midX - bw / 2, midY, midX + bw / 2, midY);
-    tg.addColorStop(0, getProvColor(panes[0].agent));
-    tg.addColorStop(0.5, getProvColor(panes[1].agent));
-    tg.addColorStop(1, getProvColor(panes[2].agent));
-    ctx.strokeStyle = tg;
-    ctx.lineWidth = 2.2 * dpr;
-    ctx.strokeRect(midX - bw / 2, midY - bh / 2, bw, bh);
-    ctx.fillStyle = '#FEF08A';
-    ctx.font = `900 ${Math.round(10.5 * dpr)}px "JetBrains Mono", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.fillText('⚡ LIVE ×3 TRIPLE', midX, midY + 4 * dpr);
-    ctx.restore();
   }
 
   // ── 1) 사선 격돌 컷 (slash_clash) ──
@@ -1049,9 +1190,10 @@ export class SplitDirector {
     ctx.fillStyle = '#67E8F9'; ctx.font = `800 ${Math.round(10.5 * dpr)}px "JetBrains Mono", monospace`; ctx.textAlign = 'center';
     ctx.fillText('RADAR DUAL-SYNC', cw * 0.5, midY + 3.5 * dpr);
 
-    const npW = Math.min(310 * dpr, cw * 0.45);
+    // P1 #7 fix: Place bottom pane nameplate cleanly at bottom edge (ch - 50*dpr) so stacked roster/quip pills NEVER hit the center divider!
+    const npW = Math.min(320 * dpr, cw * 0.48);
     this._drawNameplate(ctx, 18 * dpr, topH - 50 * dpr, npW, 42 * dpr, a, infoA, colA, dpr, false);
-    this._drawNameplate(ctx, cw - npW - 18 * dpr, botY + 8 * dpr, npW, 42 * dpr, b, infoB, colB, dpr, true);
+    this._drawNameplate(ctx, cw - npW - 18 * dpr, ch - 50 * dpr, npW, 42 * dpr, b, infoB, colB, dpr, true);
   }
 
   // ── 5) 시네마 필름스트립 (filmstrip) ──
@@ -1094,37 +1236,22 @@ export class SplitDirector {
   }
 
   _drawTopControlsAndQueue(ctx, cw, ch, dpr, colA, colB) {
-    const meta = this.mode === 'single'
-      ? { num: 1, icon: '🎬', name: '단독 라이브 · 세부 컷 자동전환' }
-      : (SPLIT_STYLES.find((s) => s.id === this.styleId) || SPLIT_STYLES[0]);
+    // Top-left floating style/return overlay pills removed per user request for clean full-bleed cinema!
+    this.hitStyleBtn = null;
+    this.hitReturnBtn = null;
 
-    const pillW = 224 * dpr, pillH = 26 * dpr, pillX = 14 * dpr, pillY = 12 * dpr;
-    ctx.fillStyle = 'rgba(9, 13, 24, 0.90)'; ctx.fillRect(pillX, pillY, pillW, pillH);
-    const g = ctx.createLinearGradient(pillX, pillY, pillX + pillW, pillY);
-    g.addColorStop(0, colA); g.addColorStop(1, colB);
-    ctx.strokeStyle = g; ctx.lineWidth = 1.8 * dpr; ctx.strokeRect(pillX, pillY, pillW, pillH);
-    ctx.fillStyle = '#F8FAFC'; ctx.font = `800 ${Math.round(10.2 * dpr)}px "Pretendard", sans-serif`; ctx.textAlign = 'left';
-    ctx.fillText(`🔴 ${meta.icon} ${meta.name}`, pillX + 9 * dpr, pillY + 17 * dpr);
-    this.hitStyleBtn = { x: pillX, y: pillY, w: pillW, h: pillH };
-
-    const retW = 104 * dpr, retH = 26 * dpr, retX = pillX + pillW + 8 * dpr, retY = 12 * dpr;
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.92)'; ctx.fillRect(retX, retY, retW, retH);
-    ctx.strokeStyle = '#76B900'; ctx.lineWidth = 1.6 * dpr; ctx.strokeRect(retX, retY, retW, retH);
-    ctx.fillStyle = '#BEF264'; ctx.font = `800 ${Math.round(10.2 * dpr)}px "Pretendard", sans-serif`; ctx.textAlign = 'center';
-    ctx.fillText('🏝️ 군도 복귀', retX + retW / 2, retY + 17 * dpr);
-    this.hitReturnBtn = { x: retX, y: retY, w: retW, h: retH };
-
+    // P1 #10 fix: Anchor queue chips at top-center (y = 10*dpr) so they NEVER collide with bottom nameplates!
     this.hitQueueChips = [];
     if (this.queue && this.queue.length > 0) {
-      const chipW = 136 * dpr, chipH = 24 * dpr, gap = 8 * dpr;
+      const chipW = 148 * dpr, chipH = 24 * dpr, gap = 8 * dpr;
       const totalW = this.queue.length * chipW + (this.queue.length - 1) * gap;
       let cx = Math.round((cw - totalW) / 2);
-      const cy = ch - chipH - 10 * dpr;
+      const cy = Math.round(10 * dpr);
       for (const q of this.queue) {
         ctx.fillStyle = 'rgba(9, 13, 24, 0.92)'; ctx.fillRect(cx, cy, chipW, chipH);
         ctx.strokeStyle = getProvColor(q); ctx.lineWidth = 1.5 * dpr; ctx.strokeRect(cx, cy, chipW, chipH);
         ctx.fillStyle = '#E2E8F0'; ctx.font = `700 ${Math.round(9.5 * dpr)}px "Pretendard", sans-serif`; ctx.textAlign = 'left';
-        ctx.fillText(`+${getAgentDisplayName(q)}`.slice(0, 18), cx + 8 * dpr, cy + 15.5 * dpr);
+        ctx.fillText(this._ellipsize(ctx, `+${getAgentDisplayName(q)}`, chipW - 16 * dpr), cx + 8 * dpr, cy + 15.5 * dpr);
         this.hitQueueChips.push({ agent: q, rect: { x: cx, y: cy, w: chipW, h: chipH } });
         cx += chipW + gap;
       }

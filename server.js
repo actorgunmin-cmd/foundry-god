@@ -30,6 +30,7 @@ const ACCESS_TOKEN = getOrCreateToken();
 const liveImageRegistry = new Map(); // id -> absolute path (whitelisted strictly from T3 DB turn items)
 const liveImagePathToId = new Map();
 const missingImageCache = new Map(); // absPath -> checkedMs (TTL 30s to avoid repeated sync fs probes)
+const inferredParentCache = new Map(); // thread_id -> parentThreadId | null
 
 function registerLiveImage(absPath) {
   if (!absPath) return null;
@@ -803,7 +804,30 @@ function queryState() {
       const latestActivityMs = Math.max(updatedMs, lastItemMs);
       const ageSec = Math.max(0, Math.floor((nowMs - latestActivityMs) / 1000));
 
-      const isSubagent = Boolean(subRow) || String(t.thread_id).startsWith('thread:subagent:');
+      // Detect subagents & MCP-launched child threads (cached per thread_id to avoid per-second DB queries!)
+      let inferredParentId = subRow?.thread_id || tp.parentThreadId || null;
+      const isAgentLaunched = (tp.createdBy === 'agent' && (tp.creationSource === 'mcp' || String(t.thread_id).startsWith('mcp:launch:')))
+        || String(t.thread_id).startsWith('thread:delegated-task:');
+      if (!inferredParentId && isAgentLaunched) {
+        if (inferredParentCache.has(t.thread_id)) {
+          inferredParentId = inferredParentCache.get(t.thread_id);
+        } else {
+          try {
+            const firstMsg = db.prepare(`
+              SELECT payload_json FROM orchestration_v2_projection_turn_items
+              WHERE thread_id = ? AND type = 'user_message'
+              ORDER BY updated_at ASC LIMIT 1
+            `).get(t.thread_id);
+            const mp = safeJson(firstMsg?.payload_json, {});
+            const mTxt = String(mp.text || mp.content || firstMsg?.payload_json || '');
+            const m = mTxt.match(/T3 thread\\?\s*[\\"]*"([0-9a-f-]{8,}|[^"\\]+)[\\"]*"/i);
+            if (m && m[1]) inferredParentId = m[1];
+          } catch {}
+          inferredParentCache.set(t.thread_id, inferredParentId || null);
+        }
+      }
+      // P0 #2 fix: An agent-launched thread WITHOUT a resolvable parent stays a top-level host (never an orphan SUB!)
+      const isSubagent = Boolean(subRow) || String(t.thread_id).startsWith('thread:subagent:') || (isAgentLaunched && Boolean(inferredParentId));
       const runTerminal = run && ['completed', 'failed', 'cancelled', 'interrupted'].includes(run.status);
       const runActive = run && ['running', 'starting', 'preparing', 'queued'].includes(run.status) && ageSec < 1800;
       const subRunning = subRow && ['running', 'starting', 'queued'].includes(subRow.status) && !runTerminal && ageSec < 1800;
@@ -928,7 +952,7 @@ function queryState() {
         runStatus: run?.status || null,
         branch: tp.branch || null,
         isSubagent,
-        parentThreadId: subRow?.thread_id || null,
+        parentThreadId: inferredParentId,
         activeSubagentCount: activeChildren.length,
         contextPct,
         contextStage,
@@ -1059,11 +1083,57 @@ function queryState() {
       }
     }
 
-    const maxCtx = [...officeAgents, ...subagents].reduce((m, a) => Math.max(m, a.contextPct || 15), 15);
+    // P0 #3 & P1 #5 fix: Compute maxCtx strictly over currently BUSY sessions, honest Activity Index (not fake tok/s),
+    // realistic thresholds so normal coding does NOT scream red error, and strict severity sorting!
+    const allLive = [...officeAgents, ...subagents];
+    const busyLive = allLive.filter((a) => a.isBusy);
+    const maxCtx = busyLive.reduce((m, a) => Math.max(m, a.contextPct || 15), 15);
     const hasWaiting = waitingCount > 0;
-    // Token burn velocity (0..100): high burst in last 60s or multiple parallel busy agents -> Pipe Burst Flood!
-    const tokenBurnRate = Math.min(100, Math.round(burstItems60s * 12 + workingCount * 14 + (subagents.filter((s) => s.isBusy).length * 16)));
-    const floodTarget = tokenBurnRate >= 65 ? Math.min(1, (tokenBurnRate - 50) / 50) : 0;
+    const activeSubCount = subagents.filter((s) => s.isBusy).length;
+    const activityIndex = Math.min(100, Math.round(burstItems60s * 3.2 + workingCount * 10 + activeSubCount * 8));
+    const tokenBurnRate = activityIndex;
+    const floodTarget = (burstItems60s >= 22 && activityIndex >= 82) ? Math.min(1, (activityIndex - 70) / 30) : 0;
+
+    // Quantitative Telemetry Diagnostics & Actionable Guides (severity-sorted: WAITING > ERROR/LOOP > CTX > HIGH_LOAD)
+    const diagnostics = [];
+    if (hasWaiting) {
+      diagnostics.push({
+        priority: 1,
+        level: 'warn',
+        code: 'WAITING_USER',
+        metric: `승인 대기 ${waitingCount}건`,
+        guide: '사용자 확인이 필요한 세션이 있습니다 — 해당 스레드에서 응답해 주세요'
+      });
+    }
+    if (recentErrors >= 2 || loopHits >= 3) {
+      diagnostics.push({
+        priority: 2,
+        level: 'error',
+        code: 'ERROR_OR_LOOP',
+        metric: `오류 ${recentErrors}건 · 반복 루프 ${loopHits}회`,
+        guide: '연속 오류/동일 도구 반복 감지 — 마지막 실패 원인을 확인하고 접근 방식을 전환하세요'
+      });
+    }
+    if (maxCtx >= 90 && busyLive.length > 0) {
+      const hotAgent = busyLive.reduce((best, a) => ((a.contextPct || 0) > (best?.contextPct || 0) ? a : best), null);
+      diagnostics.push({
+        priority: 3,
+        level: maxCtx >= 96 ? 'error' : 'warn',
+        code: 'HIGH_CONTEXT',
+        metric: `활성 CTX ${maxCtx}% (${hotAgent?.title?.slice(0, 18) || '작업 중'})`,
+        guide: '작업 중인 스레드 컨텍스트 한계 근접 — /compact 실행 또는 새 스레드 분리 권장'
+      });
+    }
+    if (burstItems60s >= 24 && activityIndex >= 85) {
+      diagnostics.push({
+        priority: 4,
+        level: 'error',
+        code: 'HIGH_ACTIVITY_BURST',
+        metric: `활동 지수 ${activityIndex}% (60초 호출 ${burstItems60s}건)`,
+        guide: '단시간 툴 호출 급증 — 대용량 파일 반복 읽기·긴 로그 출력을 줄이면 속도와 비용이 개선됩니다'
+      });
+    }
+    diagnostics.sort((a, b) => a.priority - b.priority);
 
     // Compute Roof / Building Integrity (0..100) and Dynamic Weather
     let roofIntegrity = 100;
@@ -1119,7 +1189,10 @@ function queryState() {
         loopHits,
         recentCompletions,
         recentEdits,
-        maxCtx
+        maxCtx,
+        activityIndex,
+        burstItems60s,
+        diagnostics
       },
       summary: {
         totalThreads: providerTotals.gemini + providerTotals.claude + providerTotals.codex,
@@ -1201,7 +1274,12 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
-  '.png': 'image/png'
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm'
 };
 
 const server = http.createServer((req, res) => {
@@ -1321,8 +1399,59 @@ const server = http.createServer((req, res) => {
     return;
   }
   const ext = path.extname(abs).toLowerCase();
-  res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
-  fs.createReadStream(abs).pipe(res);
+  const mime = MIME[ext] || 'application/octet-stream';
+  if (ext === '.mp4' || ext === '.webm') {
+    const stat = fs.statSync(abs);
+    const total = stat.size;
+    const range = req.headers.range;
+    if (range) {
+      const m = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
+      if (!m || (!m[1] && !m[2])) {
+        res.writeHead(416, { 'Content-Range': `bytes */${total}` });
+        res.end();
+        return;
+      }
+      let start, end;
+      if (!m[1]) {
+        const suffix = parseInt(m[2], 10);
+        start = Math.max(0, total - suffix);
+        end = total - 1;
+      } else {
+        start = parseInt(m[1], 10);
+        end = m[2] ? Math.min(total - 1, parseInt(m[2], 10)) : total - 1;
+      }
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= total || start > end) {
+        res.writeHead(416, { 'Content-Range': `bytes */${total}` });
+        res.end();
+        return;
+      }
+      res.writeHead(206, {
+        'Content-Range': `bytes ${start}-${end}/${total}`,
+        'Accept-Ranges': 'bytes',
+        'Content-Length': (end - start) + 1,
+        'Content-Type': mime,
+        'Cache-Control': 'public, max-age=3600'
+      });
+      const rs = fs.createReadStream(abs, { start, end });
+      rs.on('error', () => { try { res.end(); } catch {} });
+      rs.pipe(res);
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Length': total,
+      'Accept-Ranges': 'bytes',
+      'Content-Type': mime,
+      'Cache-Control': 'public, max-age=3600'
+    });
+    const rs = fs.createReadStream(abs);
+    rs.on('error', () => { try { res.end(); } catch {} });
+    rs.pipe(res);
+    return;
+  }
+  const rs = fs.createReadStream(abs);
+  rs.on('error', () => { if (!res.headersSent) res.writeHead(404); try { res.end(); } catch {} });
+  res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-cache' });
+  rs.pipe(res);
 });
 
 function openBrowser() {

@@ -1016,6 +1016,11 @@ export class PixelOfficeEngine {
       this.callbacks.onCameraChange?.('iso_campus');
     }
 
+    // P1 #4 fix: Continuously advance Archipelago island development even while SplitDirector is active!
+    if (this.isoWorld?.archRenderer?.evolution && this.isoWorld?.archMaps?.islands) {
+      this.isoWorld.archRenderer.evolution.update(rawDt, this.isoWorld.archMaps.islands, this.isoWorld.actors);
+    }
+
     if (this.activeScene === 'iso_campus') {
       this.isoWorld.update(dt);
     } else if (this.activeScene === 'hq') {

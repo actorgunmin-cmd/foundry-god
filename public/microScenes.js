@@ -1247,24 +1247,36 @@ function badge(ctx,w,h,s,p) {
   }
   const {f,fq,row,fs,quoteSize,pad,margin,tagW,lines,tw,tag,quoteLines,qw}=layout;
   const barH=row*lines.length+pad, y=h-margin-barH;
+  const barW=Math.min(w-margin*2, tagW+tw+pad*3);
   ctx.textBaseline='top';ctx.textAlign='left';ctx.font=f;
-  ctx.fillStyle='#0c0e18';ctx.fillRect(margin,y,tagW+tw+pad*3,barH);
+  ctx.fillStyle='#0c0e18';ctx.fillRect(margin,y,barW,barH);
   ctx.fillStyle=p.accent;ctx.fillRect(margin,y,tagW,barH);
   ctx.fillStyle='#131321';ctx.fillText(tag,margin+pad,y+round((barH-fs)/2)-1);
-  ctx.fillStyle=W;lines.forEach((v,i)=>ctx.fillText(v,margin+tagW+pad,y+pad/2+i*row));
-  const qh=quoteLines.length*(quoteSize+2)+pad*2,qx=w-margin-qw;
+  const ellip = (txt, maxW) => {
+    if (ctx.measureText(txt).width <= maxW) return txt;
+    let lo = 0, hi = txt.length;
+    while (lo < hi) {
+      const m = (lo + hi + 1) >> 1;
+      if (ctx.measureText(txt.slice(0, m) + '…').width <= maxW) lo = m;
+      else hi = m - 1;
+    }
+    return lo > 0 ? txt.slice(0, lo).trimEnd() + '…' : '…';
+  };
+  ctx.fillStyle=W;lines.forEach((v,i)=>ctx.fillText(ellip(v,Math.max(16,barW-tagW-pad*2)),margin+tagW+pad,y+pad/2+i*row));
+  const safeQw=Math.min(w-margin*2, qw);
+  const qh=quoteLines.length*(quoteSize+2)+pad*2, qx=Math.max(margin, w-margin-safeQw);
   const qy=s.angle==='letterbox_cutin'?Math.max(margin,y-qh-2):margin;
-  ctx.fillStyle=D;ctx.fillRect(qx+1,qy+2,qw,qh);ctx.fillRect(qx+pad+2,qy+qh,4,4);
-  ctx.fillStyle='#fff1d6';ctx.fillRect(qx,qy,qw,qh);ctx.fillRect(qx+pad+2,qy+qh-1,3,3);
+  ctx.fillStyle=D;ctx.fillRect(qx+1,qy+2,safeQw,qh);ctx.fillRect(qx+pad+2,qy+qh,4,4);
+  ctx.fillStyle='#fff1d6';ctx.fillRect(qx,qy,safeQw,qh);ctx.fillRect(qx+pad+2,qy+qh-1,3,3);
   ctx.fillStyle=p.accent;ctx.fillRect(qx,qy,2,qh);ctx.fillStyle='#232034';ctx.font=fq;
-  quoteLines.forEach((v,i)=>ctx.fillText(v,qx+pad+1,qy+pad-1+i*(quoteSize+2)));
+  quoteLines.forEach((v,i)=>ctx.fillText(ellip(v,Math.max(16,safeQw-pad*2-2)),qx+pad+1,qy+pad-1+i*(quoteSize+2)));
 }
 /**
  * Render into the caller's current coordinate system. Time is elapsed seconds,
  * matching the office animation clock. Optional agent colors tint the tally
  * light; all essential art is drawn locally, even before assets have loaded.
  */
-export function renderMicroSceneStage(ctx,w,h,time,scene,agent=null,assets=null) {
+export function renderMicroSceneStage(ctx,w,h,time,scene,agent=null,assets=null,opts=null) {
   if(!ctx||!Number.isFinite(w)||!Number.isFinite(h)||w<=0||h<=0)return;
   const s=(scene&&Object.hasOwn(shots,scene.angle)&&Object.hasOwn(heroOf,scene.archetype)&&
     Object.hasOwn(PHASE_META,scene.phase)&&Array.isArray(scene.palette)&&typeof scene.prop==='string')?scene:collection[0];
@@ -1286,6 +1298,6 @@ export function renderMicroSceneStage(ctx,w,h,time,scene,agent=null,assets=null)
       b.rect(5,5,3,2,typeof col==='string'?col:p.accent);b.rect(10,5,7,1,p.edge);
     } finally {g.restore();}
     if(stage)ctx.drawImage(stage.canvas,0,0,w,h);
-    badge(ctx,w,h,s,p);
+    if(!opts?.hideBadge)badge(ctx,w,h,s,p);
   } finally {ctx.restore();}
 }

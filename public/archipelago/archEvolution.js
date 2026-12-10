@@ -107,12 +107,22 @@ export class ArchipelagoEvolution {
     const [x0, y0, x1, y1] = isl.bbox;
     const pct = Math.min(1, st.xp / Math.max(1, st.nextXp));
 
-    // Anchor slots near safe perimeter corners of each island
+    // Pick 5 guaranteed ON-ISLAND interior tiles (never floats in empty air on non-rectangular islands, and keeps build slot separate!)
+    const tiles = isl.tiles && isl.tiles.length ? isl.tiles : [[isl.cx, isl.cy]];
+    const pickTileNear = (tx, ty) => {
+      let best = tiles[0], bestD = 1e9;
+      for (let k = 0; k < tiles.length; k += Math.max(1, tiles.length >> 6)) {
+        const d = (tiles[k][0] - tx) ** 2 + (tiles[k][1] - ty) ** 2;
+        if (d < bestD) { bestD = d; best = tiles[k]; }
+      }
+      return best;
+    };
     const slots = [
-      [x0 + (x1 - x0) * 0.24, y0 + (y1 - y0) * 0.28],
-      [x0 + (x1 - x0) * 0.76, y0 + (y1 - y0) * 0.28],
-      [x0 + (x1 - x0) * 0.26, y0 + (y1 - y0) * 0.74],
-      [x0 + (x1 - x0) * 0.74, y0 + (y1 - y0) * 0.74]
+      pickTileNear(x0 + (x1 - x0) * 0.25, y0 + (y1 - y0) * 0.28),
+      pickTileNear(x0 + (x1 - x0) * 0.75, y0 + (y1 - y0) * 0.28),
+      pickTileNear(x0 + (x1 - x0) * 0.26, y0 + (y1 - y0) * 0.72),
+      pickTileNear(x0 + (x1 - x0) * 0.74, y0 + (y1 - y0) * 0.72),
+      pickTileNear(isl.cx + (x1 - x0) * 0.14, isl.cy - (y1 - y0) * 0.14)
     ];
 
     // 1. STAGE 2+: Glowing Perimeter Energy Beacons & Island Pennant Flags
@@ -176,8 +186,8 @@ export class ArchipelagoEvolution {
       }
     }
 
-    // 4. CONTINUOUS LIVE CONSTRUCTION: Hovering Golden Builder Drone + Scaffolding + Welding Sparks!
-    const buildSlot = slots[st.stage % slots.length];
+    // 4. CONTINUOUS LIVE CONSTRUCTION: Dedicated non-overlapping slot (slots[4]) w/ Builder Drone + Scaffolding!
+    const buildSlot = slots[4];
     const bp = cam.isoToScreen(buildSlot[0], buildSlot[1], isl.z);
     const bx = bp.x, by = bp.y + bobPx;
     const scafH = Math.max(6, Math.round((8 + pct * 14) * zoom));
