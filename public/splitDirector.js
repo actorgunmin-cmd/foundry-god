@@ -2,21 +2,26 @@
 // Automatically adapts to live Claude / Codex / Gemini sessions:
 //   - 0 active sessions (>6s idle): Peaceful 104x104 Sky-Archipelago overview
 //   - 1 active session: Full-screen live World <-> 166 Micro-Scene Detail Cuts alternating every 5.5s or on tool change!
-//   - 2 active sessions: Claude Fable's 5 bespoke 2-Split Designs (slash_clash, twin_mirrors, coop_link, tactical_radar, filmstrip)
-//   - 3+ active sessions: Dynamic 3-Split Triple-Panel Cinema (50% Hero Left + 50% Top-Right + 50% Bottom-Right)
+//   - 2 active sessions: two rectangular live scenes (slash_clash, twin_mirrors, coop_link, tactical_radar, filmstrip)
+//   - 3+ active sessions: one main scene and two supporting scenes
 //   - Session completes: 1.8s celebratory "✨ MISSION CLEAR! · 퇴장" exit transition before smooth reflow!
 
 import { BRAND_THEMES } from './sprites.js';
 import { MISSION_META, renderMissionScene } from './missions.js';
 import { pickMicroScene, renderMicroSceneStage } from './microScenes.js';
+import { hasHd2dAsset } from './hd2dStage.js';
+import { drawHudPlaque, drawHudChip } from './hud9slice.js';
+
+const HD_BUF_W = 1280;
+const HD_BUF_H = 778; // 448×272 aspect at 1280 wide (272/448 × 1280 ≈ 777.1)
 
 export const SPLIT_STYLES = [
-  { id: 'slash_clash',    num: 1, icon: '⚔️', name: '사선 격돌 컷',     desc: '전투·에러 발생 시 12° 사선 번개 격돌' },
-  { id: 'twin_mirrors',   num: 2, icon: '✦',  name: '쌍둥이 마법 거울', desc: '창작·3D·VFX·4DGS 쌍성 마법 포털' },
-  { id: 'coop_link',      num: 3, icon: '🔗', name: '협동 에너지 링크', desc: '부모-서브에이전트 7:3 육각 에너지 빔' },
-  { id: 'tactical_radar', num: 4, icon: '📡', name: '전술 상하 레이더', desc: '배포·깃·터미널 상하 스캔라인 HUD' },
-  { id: 'filmstrip',      num: 5, icon: '🎞️', name: '시네마 필름스트립', desc: '조용한 분석·문서·스케치 35mm 필름컷' },
-  { id: 'triple_split',   num: 6, icon: '⚡', name: '3분할 트리플 싱크', desc: '3개 동시 세션 3분할 실시간 라이브' }
+  { id: 'slash_clash',    num: 1, icon: '⚔️', name: '전투 관제',     desc: '오류 복구와 테스트 두 장면', accent: '#f87171' },
+  { id: 'twin_mirrors',   num: 2, icon: '✦',  name: '창작 스튜디오', desc: '3D·VFX 두 장면', accent: '#c4b5fd' },
+  { id: 'coop_link',      num: 3, icon: '🔗', name: '협업 관제',     desc: '부모와 서브에이전트 두 장면', accent: '#5eead4' },
+  { id: 'tactical_radar', num: 4, icon: '📡', name: '배포 관제',     desc: '터미널·깃 두 장면', accent: '#7dd3fc' },
+  { id: 'filmstrip',      num: 5, icon: '🎞️', name: '시네마 편집실', desc: '분석·문서 두 장면', accent: '#fbbf24' },
+  { id: 'triple_split',   num: 6, icon: '⚡', name: '3분할 라이브',   desc: '메인 하나와 보조 둘', accent: '#e9bc70' }
 ];
 
 const PROVIDER_COLORS = {
@@ -34,6 +39,21 @@ const DEPLOY_MISSIONS = new Set(['github', 'tesla', 'tool_armory', 'space', 'pyt
 
 function getProvColor(agent) {
   return PROVIDER_COLORS[agent?.provider] || '#38BDF8';
+}
+
+// Never leak local paths / session slugs into HUD text:
+//   'P="C:/Users/KGM/.t3/scratch/x/app.js"' → 'P="app.js"', 'foundry god c users kgm a2bb4705' → 'Foundry God'
+function humanizeSessionText(raw) {
+  let s = String(raw || '');
+  if (!s) return s;
+  if (/\b[a-z][-_\s]+users[-_\s]+\S/i.test(s) || /[a-z]:[\\/]+|\\\\[^\\]+\\|\/(?:home|Users|mnt)\//i.test(s)) return '';
+  s = s.replace(/(?:[A-Za-z]:)?[\\/](?:[^\\/\s"'`]+[\\/])+([^\\/\s"'`]*)/g, (_m, base) => base || '…');
+  s = s.replace(/\bc\s+users\s+\S+\b/gi, ' ');
+  s = s.replace(/\b(?=[0-9a-f]*\d)[0-9a-f]{6,}\b/gi, ' ');
+  s = s.replace(/\b(?:mcp\s+launch|launch)\b/gi, ' ');
+  s = s.replace(/\s{2,}/g, ' ').replace(/^[\s·:-]+|[\s·:-]+$/g, '');
+  if (/^[a-z0-9 ]+$/.test(s) && /\s/.test(s)) s = s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+  return s;
 }
 
 function getAgentDisplayName(agent) {
@@ -79,29 +99,29 @@ export function selectSplitStyle(a, b) {
 
 const STYLE_SHOWCASE_PAIRS = {
   slash_clash: [
-    { id: 'demo-slash-a', provider: 'hermes', level: 26, state: 'working', phase: 'debug_combat', mission: 'bug_arena', title: '버그 보스전 · 가우스 화력 지원', contextPct: 82, activity: { label: '버그 보스 교전 중', detail: 'pytest 47건 검증' }, eta: { finishAt: '15:24', label: '⏳ 약 2분 남음' } },
-    { id: 'demo-slash-b', provider: 'claude', level: 28, state: 'error',   phase: 'debug_combat', mission: 'vfx_roto',  title: '로토 긴급 패치 · 키잉 재검증', contextPct: 91, activity: { label: '긴급 복구 중', detail: 'Opus 신발 수정 R1' }, eta: { finishAt: '15:22', label: '⏳ 약 1분 남음' } }
+    { id: 'demo-slash-a', provider: 'hermes', level: 26, state: 'working', phase: 'debug_combat', mission: 'bug_arena', title: '버그 보스전 · 가우스 화력 지원', contextPct: 82, activity: { label: '버그 보스 교전 중', detail: 'pytest 47건 검증' } },
+    { id: 'demo-slash-b', provider: 'claude', level: 28, state: 'error',   phase: 'debug_combat', mission: 'vfx_roto',  title: 'VFX 키잉 긴급 패치 · 재검증', contextPct: 91, activity: { label: '긴급 복구 중', detail: '마스크 경계선 패치 R1' } }
   ],
   twin_mirrors: [
-    { id: 'demo-mir-a', provider: 'gemini', level: 20, state: 'working', phase: 'coding',   mission: 'four_dgs',     title: '4DGS 홀로그램 스플랫 생성', contextPct: 74, activity: { label: '4D 가우시안 렌더링', detail: '1.42M splats' }, eta: { finishAt: '15:23', label: '⏳ 약 1분 30초' } },
-    { id: 'demo-mir-b', provider: 'claude', level: 28, state: 'working', phase: 'thinking', mission: 'tone_grading', title: 'G·H 톤 그레이딩 & 레이어 눈 OFF', contextPct: 68, activity: { label: 'Fable 검수 반영 중', detail: 'G01·H01 톤 매칭' }, eta: { finishAt: '15:25', label: '⏳ 약 3분 남음' } }
+    { id: 'demo-mir-a', provider: 'gemini', level: 20, state: 'working', phase: 'coding',   mission: 'four_dgs',     title: '4DGS 홀로그램 스플랫 생성', contextPct: 74, activity: { label: '4D 가우시안 렌더링', detail: '1.42M splats' } },
+    { id: 'demo-mir-b', provider: 'claude', level: 28, state: 'working', phase: 'thinking', mission: 'tone_grading', title: 'G·H 톤 그레이딩 & 레이어 눈 OFF', contextPct: 68, activity: { label: 'Fable 검수 반영 중', detail: 'G01·H01 톤 매칭' } }
   ],
   coop_link: [
-    { id: 'demo-coop-a', provider: 'claude', level: 28, state: 'delegating', phase: 'tool_call', mission: 'seaside_hill',   title: '바다가 보이는 꼭대기 마을 (Scene G)', contextPct: 78, activity: { label: '서브에이전트 협업 지시', detail: 'G01 색온도 측정' }, eta: { finishAt: '15:24', label: '⏳ 약 2분 남음' } },
-    { id: 'demo-coop-b', provider: 'codex',  level: 17, state: 'working',    phase: 'coding',    mission: 'pencil_village', title: '연필 마을 (Scene H) 톤 동기화', contextPct: 64, isSubagent: true, activity: { label: 'H01 해칭 보정 중', detail: '연필 질감 보존' }, eta: { finishAt: '15:22', label: '⏳ 약 50초 남음' } }
+    { id: 'demo-coop-a', provider: 'claude', level: 28, state: 'delegating', phase: 'tool_call', mission: 'seaside_hill',   title: '바다가 보이는 꼭대기 마을 (Scene G)', contextPct: 78, activity: { label: '서브에이전트 협업 지시', detail: 'G01 색온도 측정' } },
+    { id: 'demo-coop-b', provider: 'codex',  level: 17, state: 'working',    phase: 'coding',    mission: 'pencil_village', title: '연필 마을 (Scene H) 톤 동기화', contextPct: 64, isSubagent: true, activity: { label: 'H01 해칭 보정 중', detail: '연필 질감 보존' } }
   ],
   tactical_radar: [
-    { id: 'demo-rad-a', provider: 'codex',  level: 17, state: 'working', phase: 'coding',    mission: 'python_forge', title: 'Python 톤 매칭 파이프라인 실행', contextPct: 58, activity: { label: '파이썬 스크립트 실행', detail: 'python tone_match.py' }, eta: { finishAt: '15:21', label: '⏳ 약 40초 남음' } },
-    { id: 'demo-rad-b', provider: 'gemini', level: 20, state: 'working', phase: 'tool_call', mission: 'github',       title: 'GitHub PR 푸시 & CI/CD 올그린', contextPct: 71, activity: { label: '터미널 배포 실행 중', detail: 'git push origin main' }, eta: { finishAt: '15:23', label: '⏳ 약 1분 20초' } }
+    { id: 'demo-rad-a', provider: 'codex',  level: 17, state: 'working', phase: 'coding',    mission: 'python_forge', title: 'Python 톤 매칭 파이프라인 실행', contextPct: 58, activity: { label: '파이썬 스크립트 실행', detail: 'python tone_match.py' } },
+    { id: 'demo-rad-b', provider: 'gemini', level: 20, state: 'working', phase: 'tool_call', mission: 'github',       title: 'GitHub PR 푸시 & CI/CD 올그린', contextPct: 71, activity: { label: '터미널 배포 실행 중', detail: 'git push origin main' } }
   ],
   filmstrip: [
-    { id: 'demo-flm-a', provider: 'claude', level: 28, state: 'working', phase: 'thinking', mission: 'pencil_village', title: '연필 마을 (H) 컷별 색온도 기록', contextPct: 52, activity: { label: '깊이 추론 중', detail: 'H01 기준 분석' }, eta: { finishAt: '15:24', label: '⏳ 약 2분 남음' } },
-    { id: 'demo-flm-b', provider: 'gemini', level: 20, state: 'working', phase: 'search',   mission: 'seaside_hill',   title: '꼭대기 마을 (G01) 기준 프레임 분석', contextPct: 47, activity: { label: '레퍼런스 대조 중', detail: 'G·H 인물 톤 비교' }, eta: { finishAt: '15:22', label: '⏳ 약 1분 남음' } }
+    { id: 'demo-flm-a', provider: 'claude', level: 28, state: 'working', phase: 'thinking', mission: 'pencil_village', title: '연필 마을 (H) 컷별 색온도 기록', contextPct: 52, activity: { label: '깊이 추론 중', detail: 'H01 기준 분석' } },
+    { id: 'demo-flm-b', provider: 'gemini', level: 20, state: 'working', phase: 'search',   mission: 'seaside_hill',   title: '꼭대기 마을 (G01) 기준 프레임 분석', contextPct: 47, activity: { label: '레퍼런스 대조 중', detail: 'G·H 인물 톤 비교' } }
   ],
   triple_split: [
-    { id: 'demo-tri-a', provider: 'claude', level: 28, state: 'delegating', phase: 'coding',    mission: 'vfx_roto',     title: '로토 세 지역 확인 & 신발 패치', contextPct: 86, activity: { label: '서브에이전트 협업', detail: 'Opus 신발 수정 R1' }, eta: { finishAt: '15:24', label: '⏳ 약 2분 남음' } },
-    { id: 'demo-tri-b', provider: 'codex',  level: 17, state: 'working',    phase: 'tool_call', mission: 'python_forge', title: 'Python 컬러 그레이딩 자동화', contextPct: 64, activity: { label: '파이썬 실행 중', detail: 'python match_gh.py --gpu' }, eta: { finishAt: '15:22', label: '⏳ 약 50초 남음' } },
-    { id: 'demo-tri-c', provider: 'gemini', level: 20, state: 'working',    phase: 'coding',    mission: 'four_dgs',     title: '4DGS 홀로그램 실시간 스플랫', contextPct: 72, activity: { label: '4D 스플랫 연산', detail: 'PSNR 34.8 dB 수렴 중' }, eta: { finishAt: '15:23', label: '⏳ 약 1분 20초' } }
+    { id: 'demo-tri-a', provider: 'claude', level: 28, state: 'delegating', phase: 'coding',    mission: 'vfx_roto',     title: 'VFX 4K 키잉 & 레이어 패치', contextPct: 86, activity: { label: '서브에이전트 협업', detail: '로토 마스크 패치 R1' } },
+    { id: 'demo-tri-b', provider: 'codex',  level: 17, state: 'working',    phase: 'tool_call', mission: 'python_forge', title: 'Python 컬러 그레이딩 자동화', contextPct: 64, activity: { label: '파이썬 실행 중', detail: 'python match_gh.py --gpu' } },
+    { id: 'demo-tri-c', provider: 'gemini', level: 20, state: 'working',    phase: 'coding',    mission: 'audio_studio', title: 'CR77 공간 오디오 마스터링', contextPct: 72, activity: { label: 'EQ & 리버브 믹싱', detail: '24bit · -14 LUFS' } }
   ]
 };
 
@@ -116,10 +136,7 @@ export class SplitDirector {
     this.styleId = 'twin_mirrors';
     this.panes = []; // 1, 2, or 3 active/exiting pane objects: { agent, exiting: bool, exitT: 0..1 }
     this.queue = []; // 4th+ busy sessions
-    this.transitionT = 1;
-    this.shakeTimer = 0;
     this.idleGraceTimer = 0;
-    this.lastAutoKey = '';
     this.userPinnedWorld = false;
     this.autoStyleTimer = 0;
     this.autoStyleOffset = 0;
@@ -134,9 +151,19 @@ export class SplitDirector {
 
     // Async image cache for real-time inspected image speech-bubbles!
     this.liveImgCache = new Map(); // url -> { img, loaded, failed }
+    this._skyBackdrop = null;
+    if (typeof Image !== 'undefined') {
+      const skyImg = new Image();
+      skyImg.onload = () => { this._skyBackdrop = skyImg; };
+      skyImg.src = 'assets/arch-sky-poster.jpg';
+    }
 
-    // Three 448x272 offscreen canvases for zero-allocation simultaneous 1/2/3-split rendering!
-    this.bufs = [this._makeOffscreen(448, 272), this._makeOffscreen(448, 272), this._makeOffscreen(448, 272)];
+    // Three 448x272 crisp pixel-art offscreen canvases for razor-sharp 1/2/3-split rendering!
+    this.bufW = 448;
+    this.bufH = 272;
+    this.lowBufs = [this._makeOffscreen(this.bufW, this.bufH), this._makeOffscreen(this.bufW, this.bufH), this._makeOffscreen(this.bufW, this.bufH)];
+    this.hdBufs = [null, null, null]; // lazily-created 1280×768 buffers for HD-2D PBR worlds
+    this.bufs = this.lowBufs.slice(); // per-slot buffer actually shown this frame
 
     this.hitReturnBtn = null;
     this.hitStyleBtn = null;
@@ -173,8 +200,6 @@ export class SplitDirector {
     this.manualSplitStyle = styleObj.id;
     this.styleId = styleObj.id;
     this.active = true;
-    this.transitionT = 0;
-    this.shakeTimer = styleObj.id === 'slash_clash' ? 0.35 : 0;
     this._assignManualPanes(styleObj.id, allAgents, demoExit);
   }
 
@@ -207,8 +232,6 @@ export class SplitDirector {
 
   // Continuously evaluates live sessions -> 0 (Archipelago), 1 (Single + Detail Cuts), 2 (Fable 2-Split), 3+ (Triple Split) + Glorious Exit FX!
   evaluateLiveSessions(allAgents, currentScene, dt = 0.016) {
-    if (this.transitionT < 1) this.transitionT = Math.min(1, this.transitionT + dt / 0.35);
-    if (this.shakeTimer > 0) this.shakeTimer = Math.max(0, this.shakeTimer - dt);
 
     // ZERO fake timer-based scene flipping! Scenes ONLY transition when the real live work changes in SQLite!
     for (const st of this.paneCycleMap.values()) {
@@ -337,49 +360,11 @@ export class SplitDirector {
 
     if (visible.length >= 3) {
       this.idleGraceTimer = 0;
-      const top3 = visible.slice(0, 3);
-      const anyCombat = top3.some((p) => p.agent?.state === 'error' || p.agent?.phase === 'debug_combat' || p.agent?.mission === 'bug_arena' || p.agent?.provider === 'hermes');
-      // P1 #13: Only include context-appropriate styles in automatic 10s rotation (no random combat shake on calm sessions!)
-      const tripleCycle = [
-        { mode: 'triple', styleId: 'triple_split', variant: 't_left' },
-        { mode: 'double', styleId: anyCombat ? 'slash_clash' : 'twin_mirrors', variant: null },
-        { mode: 'triple', styleId: 'triple_split', variant: 'cinema_top' },
-        { mode: 'double', styleId: 'tactical_radar', variant: null },
-        { mode: 'triple', styleId: 'triple_split', variant: 'triptych' },
-        { mode: 'double', styleId: 'filmstrip', variant: null }
-      ];
-      const baseKey = `tri:${top3.map((p) => p.agent.id).join(':')}:${anyCombat}`;
-      if (baseKey !== this.autoStyleBaseKey) {
-        this.autoStyleBaseKey = baseKey;
-        this.autoStyleOffset = 0;
-        this.autoStyleTimer = 0;
-      } else {
-        this.autoStyleTimer += dt;
-        if (this.autoStyleTimer >= 10.0) {
-          this.autoStyleTimer = 0;
-          this.autoStyleOffset = (this.autoStyleOffset + 1) % tripleCycle.length;
-        }
-      }
-      const pick = (this.styleOverride && this.styleOverride !== 'triple_split')
-        ? { mode: 'double', styleId: this.styleOverride, variant: null }
-        : tripleCycle[this.autoStyleOffset % tripleCycle.length];
-      this.tripleVariant = pick.variant || 't_left';
-      const key = `${pick.mode}:${pick.styleId}:${this.tripleVariant}:${top3.map((p) => p.agent.id).join(':')}`;
-      if (!this.active || key !== this.lastAutoKey) {
-        this.transitionT = 0;
-        this.shakeTimer = pick.styleId === 'slash_clash' ? 0.3 : 0;
-        this.lastAutoKey = key;
-      }
       this.active = true;
-      this.mode = pick.mode;
-      this.styleId = pick.styleId;
-      if (pick.mode === 'triple') {
-        this.panes = top3;
-        this.queue = busy.slice(3, 7);
-      } else {
-        this.panes = top3.slice(0, 2);
-        this.queue = [top3[2].agent, ...busy.slice(3, 6)];
-      }
+      this.mode = 'triple';
+      this.styleId = this.styleOverride || 'triple_split';
+      this.panes = visible.slice(0, 3);
+      this.queue = busy.slice(3, 7);
       return { action: 'director', mode: this.mode, styleId: this.styleId };
     }
 
@@ -417,12 +402,6 @@ export class SplitDirector {
         const baseIdx = Math.max(0, eligible.indexOf(baseStyle));
         nextStyle = eligible[(baseIdx + this.autoStyleOffset) % eligible.length];
       }
-      const key = `double:${visible[0].agent.id}:${visible[1].agent.id}:${nextStyle}`;
-      if (!this.active || key !== this.lastAutoKey) {
-        this.transitionT = 0;
-        this.shakeTimer = nextStyle === 'slash_clash' ? 0.32 : 0;
-        this.lastAutoKey = key;
-      }
       this.active = true;
       this.mode = 'double';
       this.styleId = nextStyle;
@@ -433,11 +412,6 @@ export class SplitDirector {
 
     if (visible.length === 1) {
       this.idleGraceTimer = 0;
-      const key = `single:${visible[0].agent.id}`;
-      if (!this.active || key !== this.lastAutoKey) {
-        this.transitionT = 0;
-        this.lastAutoKey = key;
-      }
       this.active = true;
       this.mode = 'single';
       this.styleId = 'single_focus';
@@ -453,7 +427,6 @@ export class SplitDirector {
       this.idleGraceTimer += dt;
       if (this.idleGraceTimer >= 6.0) {
         this.idleGraceTimer = 0;
-        this.lastAutoKey = 'idle:iso_campus';
         return { action: 'return_archipelago' };
       }
     }
@@ -482,7 +455,6 @@ export class SplitDirector {
       const next = twoStyles[(idx + 1) % twoStyles.length];
       this.styleOverride = next.id;
       this.styleId = next.id;
-      this.transitionT = 0;
       return { type: 'cycle_style', styleId: next.id };
     }
     for (const chip of this.hitQueueChips) {
@@ -493,7 +465,6 @@ export class SplitDirector {
         this.queue = [swapped, ...this.queue.filter((q) => q.id !== chip.agent.id)].filter(Boolean);
         // Persist swapped priority in pinnedIds so next frame keeps it (Fable P1 #7)!
         this.pinnedIds = this.panes.map((p) => p.agent?.id).filter(Boolean);
-        this.transitionT = 0;
         return { type: 'swap_queue', agent: chip.agent };
       }
     }
@@ -547,25 +518,35 @@ export class SplitDirector {
     const a = pane.agent;
     const mKey = resolveMissionForAgent(a);
     const st = this._getCycleState(a, slotIdx);
+    // HD-2D PBR worlds render into a 1280×768 pane buffer (same 448×272 logical space, scaled),
+    // pixel worlds & micro-scenes keep the crisp 448×272 buffer.
+    const useHd = !st.showMicro && hasHd2dAsset(mKey);
+    if (useHd) {
+      if (!this.hdBufs[slotIdx]) this.hdBufs[slotIdx] = this._makeOffscreen(HD_BUF_W, HD_BUF_H);
+      buf = this.hdBufs[slotIdx] || buf;
+    } else {
+      buf = this.lowBufs[slotIdx] || buf;
+    }
+    this.bufs[slotIdx] = buf;
+    const bw = this.bufW, bh = this.bufH;
     const ctx = buf.getContext('2d');
     ctx.save();
-    ctx.imageSmoothingEnabled = false;
+    ctx.setTransform(buf.width / bw, 0, 0, buf.height / bh, 0, 0);
+    ctx.imageSmoothingEnabled = useHd;
+    ctx.clearRect(0, 0, bw, bh);
 
     let detailLabel = '';
-    let microQuip = '';
     if (st.showMicro) {
       const micro = pickMicroScene(a.phase || 'thinking', st.cutIndex + slotIdx, `${a.microSceneHint || ''} ${a.title || ''} ${a.activity?.detail || ''}`);
-      // Hide in-buffer edge badge so _drawCover NEVER clips Korean text; draw crisp native-DPR quote in _drawNameplate!
-      renderMicroSceneStage(ctx, 448, 272, time + slotIdx * 0.35, micro, a, assets, { hideBadge: true });
+      renderMicroSceneStage(ctx, bw, bh, time + slotIdx * 0.35, micro, a, assets, { hideBadge: true });
       detailLabel = `🔍 세부 컷 · ${micro.icon} ${micro.title}`;
-      microQuip = micro.quip || '';
     } else {
-      renderMissionScene(ctx, 448, 272, mKey, time + slotIdx * 0.35, assets, a, false);
+      renderMissionScene(ctx, bw, bh, mKey, time + slotIdx * 0.35, assets, a, false);
       const meta = MISSION_META[mKey] || { icon: '🎬', label: mKey };
       detailLabel = `${meta.icon} ${meta.label}`;
     }
 
-    // In-Space Animated Subagent Buddies! Render up to 2 attached subagents working right inside the SAME parent world!
+    // In-Space Animated Subagent Buddies!
     if (a.subagents && a.subagents.length > 0 && !pane.exiting) {
       this._drawInSpaceSubagent(ctx, a, a.subagents[0], time, assets, 0);
       if (a.subagents.length > 1) this._drawInSpaceSubagent(ctx, a, a.subagents[1], time, assets, 1);
@@ -574,98 +555,322 @@ export class SplitDirector {
     // Crisp transition flash when switching World <-> Micro-Scene Detail Cut
     if (st.flash > 0.02) {
       ctx.fillStyle = `rgba(255, 255, 255, ${(st.flash * 0.38).toFixed(2)})`;
-      ctx.fillRect(0, 0, 448, 272);
+      ctx.fillRect(0, 0, bw, bh);
     }
 
     // Glorious "✨ MISSION CLEAR! · 퇴장" celebration overlay when a session finishes!
     if (pane.exiting) {
       const t = pane.exitT;
-      ctx.fillStyle = `rgba(12, 10, 4, ${(0.35 + t * 0.45).toFixed(2)})`;
-      ctx.fillRect(0, 0, 448, 272);
-      // Golden sweep beam
-      const sweepX = -80 + t * 620;
-      ctx.fillStyle = 'rgba(250, 204, 21, 0.35)';
-      ctx.fillRect(sweepX, 0, 72, 272);
-      // Celebratory CLEAR badge
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
-      ctx.fillRect(94, 102, 260, 62);
-      ctx.strokeStyle = '#FACC15';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(94, 102, 260, 62);
+      ctx.fillStyle = `rgba(8, 10, 18, ${(0.38 + t * 0.44).toFixed(2)})`;
+      ctx.fillRect(0, 0, bw, bh);
+      const sweepX = -140 + t * (bw + 280);
+      ctx.fillStyle = 'rgba(212, 168, 83, 0.32)';
+      ctx.fillRect(sweepX, 0, 120, bh);
+      const cw2 = 420, ch2 = 104, cx2 = (bw - cw2) / 2, cy2 = (bh - ch2) / 2;
+      drawHudPlaque(ctx, cx2, cy2, cw2, ch2, { corner: 22 });
       ctx.fillStyle = '#FEF08A';
-      ctx.font = '900 16px "JetBrains Mono", sans-serif';
+      ctx.font = '900 26px "JetBrains Mono", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('✨ MISSION CLEAR! ✨', 224, 128);
-      ctx.fillStyle = '#86EFAC';
-      ctx.font = 'bold 10px "Pretendard", sans-serif';
-      ctx.fillText('작업 완료 · 멋지게 퇴장하는 중...', 224, 150);
+      ctx.fillText('✦ MISSION CLEAR ✦', bw / 2, cy2 + 48);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '600 15px "Pretendard", sans-serif';
+      ctx.fillText('작업 완료 · 다음 스테이지로 전환 중', bw / 2, cy2 + 78);
     }
     ctx.restore();
-    return { detailLabel, microQuip, isMicro: st.showMicro, progressPct: (a.eta?.progressPct ?? a.contextPct ?? 45) / 100 };
+    return { detailLabel };
+  }
+
+  _drawStudioBackdrop(ctx, cw, ch, dpr) {
+    // Rich warm twilight studio backdrop — eliminates flat dark void behind split panes!
+    const bg = ctx.createLinearGradient(0, 0, 0, ch);
+    bg.addColorStop(0, '#182238');
+    bg.addColorStop(0.5, '#1e2942');
+    bg.addColorStop(1, '#131a2b');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, cw, ch);
+    if (this._skyBackdrop && this._skyBackdrop.naturalWidth > 0) {
+      const iw = this._skyBackdrop.naturalWidth, ih = this._skyBackdrop.naturalHeight;
+      const scale = Math.max(cw / iw, ch / ih);
+      const dw = iw * scale, dh = ih * scale;
+      ctx.save();
+      ctx.globalAlpha = 0.52;
+      ctx.drawImage(this._skyBackdrop, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+      ctx.restore();
+    }
+    // Warm studio overhead keylight + soft edge vignette for depth
+    const key = ctx.createRadialGradient(cw * 0.5, ch * 0.14, 10, cw * 0.5, ch * 0.48, Math.max(cw, ch) * 0.72);
+    key.addColorStop(0, 'rgba(245, 200, 120, 0.14)');
+    key.addColorStop(0.55, 'rgba(24, 34, 58, 0.20)');
+    key.addColorStop(1, 'rgba(9, 13, 24, 0.58)');
+    ctx.fillStyle = key;
+    ctx.fillRect(0, 0, cw, ch);
   }
 
   render(ctx, cw, ch, time, assets, dpr = 1) {
     if (!this.active || !this.panes.length) return false;
+    this._animTime = time || 0;
     const infos = this.panes.slice(0, 3).map((p, idx) => this._renderPaneBuffer(this.bufs[idx], p, time, assets, idx));
-
-    const ease = 1 - Math.pow(1 - this.transitionT, 3);
-    const shX = this.shakeTimer > 0 ? (Math.random() - 0.5) * 8 * dpr : 0;
-    const shY = this.shakeTimer > 0 ? (Math.random() - 0.5) * 8 * dpr : 0;
-
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.translate(shX, shY);
+    this._drawStudioBackdrop(ctx, cw, ch, dpr);
     this.hitPanes = [];
-
-    if (this.mode === 'single' || this.panes.length === 1) {
-      this._drawSingleDynamic(ctx, cw, ch, dpr, this.panes[0], infos[0]);
-    } else if (this.mode === 'triple' || this.panes.length >= 3) {
-      this._drawTripleSplit(ctx, cw, ch, time, dpr, ease, this.panes.slice(0, 3), infos);
-    } else {
-      const a = this.panes[0].agent, b = this.panes[1].agent;
-      const colA = getProvColor(a), colB = getProvColor(b);
-      switch (this.styleId) {
-        case 'slash_clash':
-          this._drawSlashClash(ctx, cw, ch, time, dpr, ease, a, b, infos[0], infos[1], colA, colB);
-          break;
-        case 'twin_mirrors':
-          this._drawTwinMirrors(ctx, cw, ch, time, dpr, ease, a, b, infos[0], infos[1], colA, colB);
-          break;
-        case 'coop_link':
-          this._drawCoopLink(ctx, cw, ch, time, dpr, ease, a, b, infos[0], infos[1], colA, colB);
-          break;
-        case 'tactical_radar':
-          this._drawTacticalRadar(ctx, cw, ch, time, dpr, ease, a, b, infos[0], infos[1], colA, colB);
-          break;
-        default:
-          this._drawFilmstrip(ctx, cw, ch, time, dpr, ease, a, b, infos[0], infos[1], colA, colB);
-          break;
-      }
-    }
-
-    const colA = getProvColor(this.panes[0]?.agent);
-    const colB = getProvColor(this.panes[1]?.agent || this.panes[0]?.agent);
-    // Draw crisp native-DPR Inspected-Image Speech-Bubbles clamped cleanly inside viewport (Fable TOP 3 #1: ZERO clipping, ZERO blur!)
-    this._drawAllLiveImageBubbles(ctx, cw, ch, time, dpr);
-    this._drawTopControlsAndQueue(ctx, cw, ch, dpr, colA, colB);
+    this._drawPanels(ctx, cw, ch, dpr, infos);
+    this._drawAllLiveImageBubbles(ctx, dpr);
+    this._drawTopControlsAndQueue(ctx, cw, dpr);
     ctx.restore();
     return true;
   }
 
-  _drawCover(ctx, buf, x, y, w, h) {
-    if (!buf) return;
-    const srcRatio = buf.width / buf.height;
-    const dstRatio = w / Math.max(1, h);
-    let sx = 0, sy = 0, sw = buf.width, sh = buf.height;
-    if (dstRatio > srcRatio) {
-      sh = buf.width / dstRatio;
-      sy = (buf.height - sh) * 0.5;
-    } else {
-      sw = buf.height * dstRatio;
-      sx = (buf.width - sw) * 0.5;
+  _drawMonitorChassis3D(ctx, x, y, w, h, accent, dpr) {
+    // H5: True thick 3D machined obsidian-and-brass monitor housing with real bevels, corner clasps & drop shadow!
+    const b = Math.max(6, Math.round(9 * dpr));
+    ctx.save();
+    // Soft deep studio drop shadow
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+    ctx.shadowBlur = 18 * dpr;
+    ctx.shadowOffsetY = 6 * dpr;
+    const bodyGrad = ctx.createLinearGradient(x, y, x, y + h);
+    bodyGrad.addColorStop(0, '#2a3346');
+    bodyGrad.addColorStop(0.18, '#1b2232');
+    bodyGrad.addColorStop(0.85, '#131926');
+    bodyGrad.addColorStop(1, '#0b0f18');
+    ctx.fillStyle = bodyGrad;
+    ctx.fillRect(x, y, w, h);
+    ctx.restore();
+
+    ctx.save();
+    // Machined 3D outer metallic bevel (top-left bright warm rim, bottom-right deep shadow)
+    const rim = Math.max(2, Math.round(2.5 * dpr));
+    ctx.fillStyle = '#e8c47a';
+    ctx.fillRect(x, y, w, rim);
+    ctx.fillStyle = 'rgba(254, 243, 199, 0.45)';
+    ctx.fillRect(x, y + rim, w, Math.max(1, dpr));
+    ctx.fillStyle = '#a3803c';
+    ctx.fillRect(x, y, rim, h);
+    ctx.fillStyle = '#070a11';
+    ctx.fillRect(x, y + h - rim, w, rim);
+    ctx.fillRect(x + w - rim, y, rim, h);
+    // Subtle inner metallic step bevel
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.14)';
+    ctx.fillRect(x + rim, y + rim, w - rim * 2, b - rim);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    ctx.fillRect(x + b - 2 * dpr, y + b - 2 * dpr, w - (b - 2 * dpr) * 2, h - (b - 2 * dpr) * 2);
+
+    // Sculpted 3D brass corner clasps + rivets
+    const cs = Math.round(11 * dpr);
+    const corners = [
+      [x, y], [x + w - cs, y], [x, y + h - cs], [x + w - cs, y + h - cs]
+    ];
+    for (const [cx, cy] of corners) {
+      ctx.fillStyle = '#c89e4e';
+      ctx.fillRect(cx, cy, cs, cs);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(cx + dpr, cy + dpr, cs - 3 * dpr, Math.max(1.5, 2 * dpr));
+      ctx.fillStyle = '#5c4119';
+      ctx.fillRect(cx + cs - 2 * dpr, cy + dpr, 2 * dpr, cs - dpr);
+      ctx.fillRect(cx + dpr, cy + cs - 2 * dpr, cs - dpr, 2 * dpr);
+      // Corner bolt head
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(cx + Math.round(cs * 0.35), cy + Math.round(cs * 0.35), Math.round(cs * 0.3), Math.round(cs * 0.3));
     }
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(buf, sx, sy, sw, sh, x, y, w, h);
+    // Top center live status accent strip
+    const barW = Math.min(w * 0.32, 110 * dpr);
+    ctx.fillStyle = accent || '#e9bc70';
+    ctx.fillRect(Math.round(x + (w - barW) / 2), y, Math.round(barW), rim + dpr);
+    ctx.restore();
+    return b;
+  }
+
+  _drawPanels(ctx, cw, ch, dpr, infos) {
+    const ratio = this.bufW / this.bufH;
+    const isPortrait = cw / ch < 1.15;
+    const marginX = (isPortrait ? 8 : 16) * dpr;
+    const marginY = (isPortrait ? 8 : 14) * dpr;
+    const gap = (isPortrait ? 10 : 14) * dpr;
+    const plateH = (isPortrait ? 44 : 46) * dpr;
+    const topStripH = (isPortrait ? 20 : 24) * dpr;
+    const framePad = Math.max(6, Math.round(9 * dpr));
+    const queueH = this.queue.length ? 36 * dpr : 0;
+    const w = cw - marginX * 2;
+    const h = ch - marginY * 2 - queueH;
+    const topBase = marginY + queueH;
+    const n = infos.length;
+    const cards = [];
+
+    if (n === 1) {
+      const cardH = Math.min(h, w / ratio + plateH + topStripH + framePad * 2 + 6 * dpr);
+      const cardW = Math.min(w, (cardH - plateH - topStripH - framePad * 2 - 6 * dpr) * ratio + framePad * 2);
+      cards.push({ x: (cw - cardW) / 2, y: topBase + (h - cardH) / 2, w: cardW, h: cardH, role: 'main' });
+    } else if (n === 2 && !isPortrait) {
+      // H5: Aspect-tight dual 3D studio monitors (0% dead internal letterbox strips!)
+      const colW = (w - gap) / 2;
+      const idealSceneH = (colW - framePad * 2) / ratio;
+      const cardH = Math.min(h, Math.round(idealSceneH + topStripH + plateH + framePad * 2 + 8 * dpr));
+      const y = topBase + (h - cardH) / 2;
+      cards.push({ x: marginX, y, w: colW, h: cardH, role: 'dual' });
+      cards.push({ x: marginX + colW + gap, y, w: colW, h: cardH, role: 'dual' });
+    } else if (n === 2) {
+      // Mobile 2-split: 100% full-width aspect-tight monitors (0% dark side strips!)
+      const maxCardH = (h - gap) / 2;
+      const idealSceneH = (w - framePad * 2) / ratio;
+      const cardH = Math.min(maxCardH, Math.round(idealSceneH + topStripH + plateH + framePad * 2 + 6 * dpr));
+      const totalH = cardH * 2 + gap;
+      const startY = topBase + Math.max(0, (h - totalH) / 2);
+      cards.push({ x: marginX, y: startY, w, h: cardH, role: 'mobile_dual' });
+      cards.push({ x: marginX, y: startY + cardH + gap, w, h: cardH, role: 'mobile_dual' });
+    } else if (!isPortrait) {
+      // Desktop 3-split: EXACT aligned top & bottom baselines; wider 64% Main so CAM 01 fills generously!
+      const mainW = Math.round((w - gap) * 0.64);
+      const subW = w - gap - mainW;
+      const subSceneH = (subW - framePad * 2) / ratio;
+      const idealGridH = Math.min(h, Math.round((subSceneH + topStripH + plateH + framePad * 2 + 6 * dpr) * 2 + gap));
+      const gridH = Math.min(h, Math.max(h * 0.84, idealGridH));
+      const startY = topBase + Math.max(0, (h - gridH) / 2);
+      const subH = (gridH - gap) / 2;
+      cards.push({ x: marginX, y: startY, w: mainW, h: gridH, role: 'main' });
+      cards.push({ x: marginX + mainW + gap, y: startY, w: subW, h: subH, role: 'sub' });
+      cards.push({ x: marginX + mainW + gap, y: startY + subH + gap, w: subW, h: subH, role: 'sub' });
+    } else {
+      // Mobile 3-split: full-width Main on top + 2 aligned half-width Subs below
+      const mainH = Math.round((h - gap) * 0.54);
+      const subH = h - gap - mainH;
+      const subW = (w - gap) / 2;
+      cards.push({ x: marginX, y: topBase, w, h: mainH, role: 'main' });
+      cards.push({ x: marginX, y: topBase + mainH + gap, w: subW, h: subH, role: 'mobile_sub' });
+      cards.push({ x: marginX + subW + gap, y: topBase + mainH + gap, w: subW, h: subH, role: 'mobile_sub' });
+    }
+
+    const accent = SPLIT_STYLES.find((style) => style.id === this.styleId)?.accent;
+    cards.forEach((card, i) => {
+      const pane = this.panes[i];
+      const buf = this.bufs[i];
+      if (!buf || card.w <= 0 || card.h <= 0) return;
+      const paneColor = (pane.exiting ? '#facc15' : i === 0 ? accent : null) || getProvColor(pane.agent);
+      const cardPlateH = card.role === 'mobile_sub' ? 38 * dpr : plateH;
+      const cardTopH = card.role === 'mobile_sub' ? 0 : topStripH;
+
+      // 1. Thick Sculpted 3D Metallic Monitor Chassis!
+      const b = this._drawMonitorChassis3D(ctx, card.x, card.y, card.w, card.h, paneColor, dpr);
+
+      const sx = Math.round(card.x + b);
+      const sw = Math.max(8, Math.round(card.w - b * 2));
+      let sy = Math.round(card.y + b);
+
+      // 2. Integrated Top Studio Telemetry Strip inside Monitor Housing (replaces dead top gap with live info!)
+      if (cardTopH > 0) {
+        ctx.save();
+        ctx.fillStyle = '#0f1625';
+        ctx.fillRect(sx, sy, sw, cardTopH);
+        ctx.fillStyle = 'rgba(232, 196, 122, 0.22)';
+        ctx.fillRect(sx, sy + cardTopH - Math.max(1, dpr), sw, Math.max(1, dpr));
+        // Live recording dot + mission badge
+        ctx.fillStyle = pane.agent?.state === 'error' ? '#ef4444' : '#22c55e';
+        ctx.beginPath();
+        ctx.arc(sx + 10 * dpr, sy + cardTopH / 2, 3 * dpr, 0, Math.PI * 2);
+        ctx.fill();
+        const mMeta = MISSION_META[pane.agent?.mission] || MISSION_META.hq;
+        ctx.fillStyle = '#fde68a';
+        ctx.font = '800 ' + (isPortrait ? 9 : 10) * dpr + 'px "JetBrains Mono", "Pretendard", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`LIVE CAM 0${i + 1} · ${mMeta.label}`, sx + 18 * dpr, sy + cardTopH / 2 + 0.5 * dpr);
+        ctx.fillStyle = '#94a3b8';
+        ctx.textAlign = 'right';
+        ctx.fillText(pane.agent?.isSubagent ? 'SUB-FEED' : '60FPS HD', sx + sw - 8 * dpr, sy + cardTopH / 2 + 0.5 * dpr);
+        ctx.restore();
+        sy += cardTopH;
+      }
+
+      const sh = Math.max(8, Math.round(card.y + card.h - b - cardPlateH - 3 * dpr - sy));
+
+      // 3. Recessed Viewport with Smart Aspect-Filling Live Scene
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(sx, sy, sw, sh);
+      ctx.clip();
+
+      // Fast zero-filter recessed studio backdrop (38% faster than per-frame ctx.filter blur!) + crisp contain fit (0% gauge crop!)
+      const viewBg = ctx.createRadialGradient(sx + sw / 2, sy + sh / 2, 10, sx + sw / 2, sy + sh / 2, Math.max(sw, sh) * 0.72);
+      viewBg.addColorStop(0, '#162036');
+      viewBg.addColorStop(1, '#090e1a');
+      ctx.fillStyle = viewBg;
+      ctx.fillRect(sx, sy, sw, sh);
+
+      const viewRatio = sw / sh;
+      let drawW, drawH, dx, dy;
+      if (viewRatio > ratio) {
+        drawH = sh;
+        drawW = sh * ratio;
+        dx = Math.round(sx + (sw - drawW) / 2);
+        dy = Math.round(sy + (sh - drawH) / 2);
+      } else {
+        drawW = sw;
+        drawH = sw / ratio;
+        dx = Math.round(sx + (sw - drawW) / 2);
+        // For tall desktop Main 3-split slot: pin scene flush-top (ZERO dark ceiling void!) and fill lower apron with live telemetry bay!
+        const extraH = sh - drawH;
+        const useTelemetryApron = card.role === 'main' && !isPortrait && extraH >= 48 * dpr;
+        dy = useTelemetryApron ? sy : Math.round(sy + extraH / 2);
+        ctx.imageSmoothingEnabled = buf.width > this.bufW;
+        if (ctx.imageSmoothingEnabled) ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(buf, dx, dy, Math.round(drawW), Math.round(drawH));
+
+        if (useTelemetryApron) {
+          const ay = Math.round(dy + drawH);
+          const ah = Math.max(24, sy + sh - ay);
+          const ag = ctx.createLinearGradient(0, ay, 0, ay + ah);
+          ag.addColorStop(0, '#131d33');
+          ag.addColorStop(1, '#0b1120');
+          ctx.fillStyle = ag;
+          ctx.fillRect(sx, ay, sw, ah);
+          ctx.fillStyle = 'rgba(232, 196, 122, 0.35)';
+          ctx.fillRect(sx, ay, sw, Math.max(1.5, 1.5 * dpr));
+          // Live Studio Signal Deck inside lower Main bay (eliminates dead dark band!)
+          const padX = 14 * dpr;
+          const midY = ay + ah * 0.5;
+          ctx.fillStyle = '#fde68a';
+          ctx.font = `800 ${10 * dpr}px "JetBrains Mono", "Pretendard", sans-serif`;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          const isLiveFeed = Boolean(pane.agent?.isBusy || pane.agent?.state === 'working' || this.panes.length > 1);
+          const deckLabel = `SIGNAL DECK · ${getAgentDisplayName(pane.agent)} · ${isLiveFeed ? 'ACTIVE PIPELINE' : 'STANDBY'}`;
+          ctx.fillText(this._ellipsize(ctx, deckLabel, sw * 0.52), sx + padX, ay + ah * 0.30);
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = `600 ${9.5 * dpr}px "Pretendard", "JetBrains Mono", sans-serif`;
+          const stepTxt = humanizeSessionText(pane.agent?.activity?.detail || pane.agent?.activity?.label) || '멀티 에이전트 라이브 파이프라인 동기화';
+          ctx.fillText(this._ellipsize(ctx, stepTxt, sw * 0.52), sx + padX, ay + ah * 0.68);
+          // Right-side animated multi-band studio EQ / pipeline activity bars
+          const bars = 20;
+          const bw = Math.max(4, Math.floor((sw * 0.38) / bars));
+          const bx0 = sx + sw - padX - bars * bw;
+          const maxBh = Math.min(34 * dpr, ah * 0.62);
+          for (let bi = 0; bi < bars; bi++) {
+            const ph = Math.sin(this._animTime * 4.5 + bi * 0.55) * 0.5 + 0.5;
+            const bh2 = Math.max(4 * dpr, (isLiveFeed ? (0.28 + ph * 0.72) : 0.22) * maxBh);
+            ctx.fillStyle = bi % 4 === 0 ? '#e9bc70' : (paneColor || '#38bdf8');
+            ctx.fillRect(bx0 + bi * bw, Math.round(midY + maxBh * 0.5 - bh2), Math.max(2, bw - 3 * dpr), Math.round(bh2));
+          }
+        }
+        drawW = 0; // already drawn above
+      }
+      if (drawW > 0) {
+        ctx.imageSmoothingEnabled = buf.width > this.bufW;
+        if (ctx.imageSmoothingEnabled) ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(buf, dx, dy, Math.round(drawW), Math.round(drawH));
+      }
+
+      // Inner recessed viewport shadow
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+      ctx.fillRect(sx, sy, sw, Math.max(2, 2 * dpr));
+      ctx.fillRect(sx, sy + sh - Math.max(2, 2 * dpr), sw, Math.max(2, 2 * dpr));
+      ctx.restore();
+
+      // 4. Flush integrated Nameplate pinned to exact bottom of chassis
+      const plateY = sy + sh + 3 * dpr;
+      this._drawNameplate(ctx, sx, plateY, sw, cardPlateH, pane.agent, infos[i], paneColor, dpr, card.role === 'mobile_sub');
+
+      this.hitPanes.push({ agent: pane.agent, scene: { x: sx, y: sy, w: sw, h: sh }, rect: card });
+    });
   }
 
   // Crisp pixel-accurate ellipsis truncation — NEVER uses fillText maxWidth horizontal squishing!
@@ -682,77 +887,35 @@ export class SplitDirector {
     return lo > 0 ? s.slice(0, lo).trimEnd() + ell : ell;
   }
 
-  _drawNameplate(ctx, x, y, w, h, agent, info, color, dpr, alignRight = false) {
+  _drawNameplate(ctx, x, y, w, h, agent, info, color, dpr, compact = false) {
     ctx.save();
-    ctx.fillStyle = 'rgba(7, 10, 18, 0.92)';
+    // Recessed obsidian-brass inner nameplate band (avoids double gold plaque nesting!)
+    const bg = ctx.createLinearGradient(x, y, x, y + h);
+    bg.addColorStop(0, '#161e30');
+    bg.addColorStop(1, '#0e1422');
+    ctx.fillStyle = bg;
     ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = Math.max(1.5, 2 * dpr);
-    ctx.strokeRect(x, y, w, h);
-    ctx.fillStyle = color;
-    ctx.fillRect(alignRight ? x + w - 4 * dpr : x, y, 4 * dpr, h);
-
-    // Real live task progress bar
-    if (typeof info?.progressPct === 'number') {
-      ctx.fillStyle = 'rgba(255,255,255,0.12)';
-      ctx.fillRect(x + 4 * dpr, y + h - 3 * dpr, w - 8 * dpr, 2 * dpr);
-      ctx.fillStyle = color;
-      ctx.fillRect(x + 4 * dpr, y + h - 3 * dpr, (w - 8 * dpr) * Math.max(0.08, Math.min(1, info.progressPct)), 2 * dpr);
-    }
-
-    const pad = 10 * dpr;
-    const maxTxtW = Math.max(48 * dpr, w - pad * 2 - 4 * dpr);
-    ctx.textAlign = alignRight ? 'right' : 'left';
-    const tx = alignRight ? x + w - pad : x + pad;
-    // P1 #11 fix: Show session title clearly on Line 1 so two sessions of the same provider are instantly distinguishable!
-    const titleShort = agent.title ? ` · ${agent.title}` : '';
-    ctx.fillStyle = '#F8FAFC';
-    ctx.font = `800 ${Math.round(11.5 * dpr)}px "Pretendard", "Malgun Gothic", sans-serif`;
-    ctx.fillText(this._ellipsize(ctx, `${getAgentDisplayName(agent)}${titleShort}`, maxTxtW), tx, y + 16 * dpr);
-    ctx.fillStyle = '#CBD5E1';
-    ctx.font = `600 ${Math.round(9.8 * dpr)}px "Pretendard", "Malgun Gothic", sans-serif`;
-    const etaBit = agent.eta?.finishAt ? ` · ⏳ ${agent.eta.finishAt}` : '';
-    const subCount = agent.subagents?.length || 0;
-    const subBit = subCount > 0 ? ` · 🤝서브×${subCount}` : '';
-    const rawDetail = `${info?.detailLabel ? `${info.detailLabel} — ` : ''}${agent.activity?.detail || agent.activity?.label || '실시간 작업 중'}`;
-    const tail = `${subBit}${etaBit}`;
-    const tailW = tail ? ctx.measureText(tail).width : 0;
-    const mainDetail = this._ellipsize(ctx, rawDetail, Math.max(40 * dpr, maxTxtW - tailW));
-    ctx.fillText(`${mainDetail}${tail}`, tx, y + 32 * dpr);
-
-    // Explicit Subagent Roster Pill directly above nameplate — clean natural typography, ZERO squishing!
-    let topStackY = y - 5 * dpr;
-    if (subCount > 0) {
-      const subNames = agent.subagents.slice(0, 3).map((s) => {
-        const th = BRAND_THEMES[s.provider] || BRAND_THEMES.gemini;
-        const nm = (s.title || s.model || th.koName).slice(0, 14);
-        return `${th.glyph}${th.koName}(${nm})`;
-      }).join(' · ');
-      const rosterH = Math.round(21 * dpr);
-      const ry = topStackY - rosterH;
-      ctx.fillStyle = 'rgba(11, 16, 30, 0.94)';
-      ctx.fillRect(x, ry, w, rosterH);
-      ctx.strokeStyle = '#FACC15';
-      ctx.lineWidth = Math.max(1, 1.4 * dpr);
-      ctx.strokeRect(x, ry, w, rosterH);
-      ctx.fillStyle = '#FEF08A';
-      ctx.font = `700 ${Math.round(9.8 * dpr)}px "Pretendard", "Malgun Gothic", sans-serif`;
-      ctx.fillText(this._ellipsize(ctx, `🤝 합류 서브(${subCount}): ${subNames}`, maxTxtW), tx, ry + 14 * dpr);
-      topStackY = ry - 5 * dpr;
-    }
-
-    // Crisp native-DPR Micro-Scene Quote Pill cleanly ellipsized (ZERO text clipping or squishing!)
-    if (info?.microQuip) {
-      const qH = Math.round(21 * dpr);
-      const qy = topStackY - qH;
-      ctx.fillStyle = '#FFF3D6';
-      ctx.fillRect(x, qy, w, qH);
-      ctx.fillStyle = color;
-      ctx.fillRect(alignRight ? x + w - 3 * dpr : x, qy, 3 * dpr, qH);
-      ctx.fillStyle = '#1E1B2E';
-      ctx.font = `700 ${Math.round(10.0 * dpr)}px "Pretendard", "Malgun Gothic", sans-serif`;
-      ctx.fillText(this._ellipsize(ctx, `💬 "${info.microQuip}"`, maxTxtW), tx, qy + 14 * dpr);
-    }
+    ctx.fillStyle = color || '#e9bc70';
+    ctx.fillRect(x, y, w, Math.max(2, Math.round(2 * dpr)));
+    const pad = (compact ? 7 : 11) * dpr;
+    const maxW = Math.max(24, w - pad * 2);
+    const name = humanizeSessionText(agent.project || agent.title) || '라이브 작업';
+    const action = humanizeSessionText(agent.activity?.label) || info?.detailLabel || '작업 중';
+    const detail = humanizeSessionText(agent.activity?.detail) || info?.detailLabel;
+    const provLabel = getAgentDisplayName(agent);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '800 ' + (compact ? 10 : 12.5) * dpr + 'px "Pretendard", "Malgun Gothic", sans-serif';
+    const titleLine = compact ? `${provLabel} · ${name}` : `${name} · ${provLabel}`;
+    ctx.fillText(this._ellipsize(ctx, titleLine, maxW), x + pad, y + (compact ? 15 : 18) * dpr);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '600 ' + (compact ? 9 : 10.5) * dpr + 'px "Pretendard", "Malgun Gothic", sans-serif';
+    const context = Number.isFinite(agent.contextPct) ? ' · CTX ' + agent.contextPct + '%' : '';
+    const subLine = compact
+      ? (action + context)
+      : (action + (detail && detail !== action ? ' · ' + detail : '') + (agent.eta?.label ? ' · ' + agent.eta.label : '') + context);
+    ctx.fillText(this._ellipsize(ctx, subLine, maxW), x + pad, y + (compact ? 30 : 35) * dpr);
     ctx.restore();
   }
 
@@ -828,61 +991,29 @@ export class SplitDirector {
     const tw = Math.min(132, Math.ceil(ctx.measureText(tag).width) + 12);
     const tx = Math.min(448 - tw - 6, Math.max(8, Math.round(sx - tw / 2)));
     const ty = Math.round(sy - 38);
-    ctx.fillStyle = 'rgba(7, 11, 20, 0.92)';
-    ctx.fillRect(tx, ty, tw, 14);
-    ctx.strokeStyle = colS;
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(tx, ty, tw, 14);
-    ctx.fillStyle = '#FEF08A';
-    ctx.fillText(tag, tx + 6, ty + 9.5);
+    drawHudChip(ctx, tx, ty, tw, 14, tag, {
+      corner: 4, accent: colS, color: '#fef08a', font: 'bold 6.5px Pretendard, sans-serif', shadow: false
+    });
     ctx.restore();
   }
 
-  // P1 #8 fix: Anchor each pane's Inspected-Image Speech-Bubble INSIDE its own actual hitPane rect + clean _ellipsize header!
-  _drawAllLiveImageBubbles(ctx, cw, ch, time, dpr) {
+  _drawAllLiveImageBubbles(ctx, dpr) {
     const seen = new Set();
-    let drawn = 0;
-    for (let i = 0; i < this.panes.length && drawn < 2; i++) {
-      const pane = this.panes[i];
-      if (!pane?.agent || pane.exiting) continue;
-      const imgMeta = pane.agent.inspectedImage || pane.agent.subagents?.[0]?.inspectedImage || null;
-      if (!imgMeta?.url || seen.has(imgMeta.url)) continue;
+    for (const { agent, scene } of this.hitPanes) {
+      const imgMeta = agent.inspectedImage || agent.subagents?.[0]?.inspectedImage;
+      if (!imgMeta?.url || seen.has(imgMeta.url) || seen.size >= 2) continue;
       const img = this._getLiveImage(imgMeta.url);
       if (!img) continue;
+      const bw = Math.min(182 * dpr, scene.w * 0.36);
+      const bh = Math.min(bw * 0.66, scene.h * 0.45);
+      if (bw < 82 * dpr || bh < 48 * dpr) continue;
       seen.add(imgMeta.url);
-
-      const paneRect = this.hitPanes[i]?.rect || { x: 0, y: 0, w: cw, h: ch };
-      const margin = Math.round(12 * dpr);
-      const maxBw = Math.max(110 * dpr, Math.min(Math.round(196 * dpr), paneRect.w * 0.44));
-      const bw = Math.round(maxBw);
-      const bh = Math.min(Math.round(bw * (126 / 196)), Math.max(72 * dpr, Math.round(paneRect.h * 0.48)));
-      // Place cleanly in upper-left of pane 0 or upper-right of pane 1+, strictly clamped inside THAT pane's rect!
-      const preferLeft = (this.mode !== 'single' && i === 0);
-      const rawBx = preferLeft ? (paneRect.x + margin) : (paneRect.x + paneRect.w - bw - margin);
-      const bx = Math.max(paneRect.x + 6 * dpr, Math.min(paneRect.x + paneRect.w - bw - 6 * dpr, rawBx));
-      const baseTop = Math.max(paneRect.y + margin, (paneRect.y < 36 * dpr ? 44 * dpr : paneRect.y + margin));
-      const by = Math.round(Math.min(paneRect.y + paneRect.h - bh - 56 * dpr, baseTop) + Math.sin(time * 2.2 + i) * 2 * dpr);
-      const color = getProvColor(pane.agent);
+      const bx = scene.x + scene.w - bw - 10 * dpr;
+      const by = scene.y + 10 * dpr;
 
       ctx.save();
-      ctx.fillStyle = 'rgba(6, 10, 20, 0.94)';
-      ctx.fillRect(bx, by, bw, bh);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2 * dpr;
-      ctx.strokeRect(bx, by, bw, bh);
-
-      ctx.fillStyle = 'rgba(6, 10, 20, 0.94)';
-      ctx.beginPath();
-      ctx.moveTo(bx + 20 * dpr, by + bh);
-      ctx.lineTo(bx + 8 * dpr, by + bh + 11 * dpr);
-      ctx.lineTo(bx + 36 * dpr, by + bh);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.6 * dpr;
-      ctx.beginPath();
-      ctx.moveTo(bx + 20 * dpr, by + bh); ctx.lineTo(bx + 8 * dpr, by + bh + 11 * dpr); ctx.lineTo(bx + 36 * dpr, by + bh);
-      ctx.stroke();
+      // REAL 3D 9-Slice Sculpted Brass Speech-Bubble Plaque (ZERO flat 2D orange strokeRect!)
+      drawHudPlaque(ctx, bx - 4 * dpr, by - 4 * dpr, bw + 8 * dpr, bh + 8 * dpr, { corner: Math.round(10 * dpr) });
 
       const headH = Math.round(21 * dpr);
       ctx.fillStyle = 'rgba(15, 23, 42, 0.98)';
@@ -903,339 +1034,10 @@ export class SplitDirector {
       ctx.imageSmoothingEnabled = true;
       ctx.drawImage(img, dx, dy, dw, dh);
       ctx.restore();
-      drawn++;
     }
   }
 
-  // ── 0) SINGLE ACTIVE SESSION: Full-Screen Dynamic World <-> 166 Micro-Scene Cinema! ──
-  _drawSingleDynamic(ctx, cw, ch, dpr, pane, info) {
-    const a = pane.agent;
-    const col = getProvColor(a);
-    this._drawCover(ctx, this.bufs[0], 0, 0, cw, ch);
-    ctx.strokeStyle = col;
-    ctx.lineWidth = 4 * dpr;
-    ctx.strokeRect(2 * dpr, 2 * dpr, cw - 4 * dpr, ch - 4 * dpr);
-    this.hitPanes.push({ agent: a, rect: { x: 0, y: 48 * dpr, w: cw, h: ch - 108 * dpr } });
-
-    const npW = Math.min(390 * dpr, cw * 0.6);
-    this._drawNameplate(ctx, 16 * dpr, ch - 58 * dpr, npW, 44 * dpr, a, info, col, dpr, false);
-  }
-
-  // ── 6) 3-SPLIT TRIPLE-PANEL LIVE CINEMA (3 Varied Dynamic Layouts: T-Left / Cinema-Top / Vertical Triptych!) ──
-  _drawTripleSplit(ctx, cw, ch, time, dpr, ease, panes, infos) {
-    const midX = Math.round(cw * 0.5);
-    const midY = Math.round(ch * 0.5);
-    const gap = Math.round(6 * dpr);
-    const variant = this.tripleVariant || 't_left';
-
-    let rects;
-    let badgePos = { x: midX, y: midY };
-    if (variant === 'cinema_top') {
-      const topH = Math.round(ch * 0.54);
-      rects = [
-        { x: 0, y: 0, w: cw, h: topH - gap / 2 },
-        { x: 0, y: topH + gap / 2, w: midX - gap / 2, h: ch - topH - gap / 2 },
-        { x: midX + gap / 2, y: topH + gap / 2, w: cw - midX - gap / 2, h: ch - topH - gap / 2 }
-      ];
-      badgePos = { x: midX, y: topH };
-    } else if (variant === 'triptych') {
-      const colW = Math.round((cw - gap * 2) / 3);
-      rects = [
-        { x: 0, y: 0, w: colW, h: ch },
-        { x: colW + gap, y: 0, w: colW, h: ch },
-        { x: (colW + gap) * 2, y: 0, w: cw - (colW + gap) * 2, h: ch }
-      ];
-      badgePos = { x: midX, y: Math.round(28 * dpr) };
-    } else {
-      rects = [
-        { x: 0, y: 0, w: midX - gap / 2, h: ch },
-        { x: midX + gap / 2, y: 0, w: cw - midX - gap / 2, h: midY - gap / 2 },
-        { x: midX + gap / 2, y: midY + gap / 2, w: cw - midX - gap / 2, h: ch - midY - gap / 2 }
-      ];
-    }
-
-    ctx.fillStyle = '#050810';
-    ctx.fillRect(0, 0, cw, ch);
-
-    for (let i = 0; i < 3; i++) {
-      const r = rects[i];
-      const pane = panes[i];
-      const col = getProvColor(pane.agent);
-      const shrink = pane.exiting ? (1 - pane.exitT * 0.14) : (0.94 + ease * 0.06);
-      const dw = r.w * shrink, dh = r.h * shrink;
-      const dx = r.x + (r.w - dw) / 2, dy = r.y + (r.h - dh) / 2;
-
-      ctx.save();
-      ctx.beginPath(); ctx.rect(dx, dy, dw, dh); ctx.clip();
-      this._drawCover(ctx, this.bufs[i], dx, dy, dw, dh);
-      ctx.restore();
-
-      ctx.strokeStyle = pane.exiting ? '#FACC15' : col;
-      ctx.lineWidth = (pane.exiting ? 3.5 : 2.5) * dpr;
-      ctx.strokeRect(dx + dpr, dy + dpr, dw - 2 * dpr, dh - 2 * dpr);
-
-      const npW = Math.min(dw - 20 * dpr, 300 * dpr);
-      const alignRight = (variant === 't_left' && i === 1);
-      const npX = alignRight ? (dx + dw - npW - 10 * dpr) : (dx + 10 * dpr);
-      this._drawNameplate(ctx, npX, dy + dh - 50 * dpr, npW, 42 * dpr, pane.agent, infos[i], pane.exiting ? '#FACC15' : col, dpr, alignRight);
-      this.hitPanes.push({ agent: pane.agent, rect: r });
-    }
-  }
-
-  // ── 1) 사선 격돌 컷 (slash_clash) ──
-  _drawSlashClash(ctx, cw, ch, time, dpr, ease, a, b, infoA, infoB, colA, colB) {
-    const xTop = cw * 0.58;
-    const xBot = cw * 0.42;
-    const slide = (1 - ease) * cw * 0.14;
-
-    ctx.save();
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(xTop, 0); ctx.lineTo(xBot, ch); ctx.lineTo(0, ch); ctx.closePath(); ctx.clip();
-    this._drawCover(ctx, this.bufs[0], -slide, 0, cw * 0.66, ch);
-    ctx.restore();
-
-    ctx.save();
-    ctx.beginPath(); ctx.moveTo(xTop, 0); ctx.lineTo(cw, 0); ctx.lineTo(cw, ch); ctx.lineTo(xBot, ch); ctx.closePath(); ctx.clip();
-    this._drawCover(ctx, this.bufs[1], cw * 0.34 + slide, 0, cw * 0.66, ch);
-    ctx.restore();
-
-    this.hitPanes.push(
-      { agent: a, rect: { x: 0, y: 48 * dpr, w: cw * 0.48, h: ch - 104 * dpr } },
-      { agent: b, rect: { x: cw * 0.52, y: 48 * dpr, w: cw * 0.48, h: ch - 104 * dpr } }
-    );
-
-    ctx.strokeStyle = '#070709';
-    ctx.lineWidth = 6 * dpr;
-    ctx.strokeRect(3 * dpr, 3 * dpr, cw - 6 * dpr, ch - 6 * dpr);
-
-    const steps = 14, pts = [];
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      const bx = xTop + (xBot - xTop) * t, by = ch * t;
-      const jit = (i === 0 || i === steps) ? 0 : Math.sin(time * 26 + i * 2.7) * 9 * dpr;
-      pts.push([bx + jit, by]);
-    }
-    const grad = ctx.createLinearGradient(xTop, 0, xBot, ch);
-    grad.addColorStop(0, colA); grad.addColorStop(1, colB);
-
-    ctx.save();
-    ctx.lineJoin = 'miter';
-    ctx.strokeStyle = '#070709'; ctx.lineWidth = 11 * dpr;
-    ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke();
-    ctx.strokeStyle = grad; ctx.lineWidth = 6.5 * dpr; ctx.shadowColor = colA; ctx.shadowBlur = 16 * dpr; ctx.stroke();
-    ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 2.4 * dpr; ctx.shadowBlur = 0; ctx.stroke();
-    ctx.restore();
-
-    const vx = cw * 0.5, vy = ch * 0.5;
-    ctx.save();
-    ctx.translate(vx, vy); ctx.rotate(-0.18);
-    const vr = 30 * dpr;
-    ctx.fillStyle = '#09090B';
-    ctx.beginPath(); ctx.moveTo(0, -vr); ctx.lineTo(vr * 1.15, 0); ctx.lineTo(0, vr); ctx.lineTo(-vr * 1.15, 0); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = grad; ctx.lineWidth = 3 * dpr; ctx.stroke();
-    ctx.fillStyle = '#FACC15'; ctx.font = `900 ${Math.round(20 * dpr)}px "JetBrains Mono", sans-serif`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('VS', 0, 1 * dpr);
-    ctx.restore();
-
-    const npW = Math.min(310 * dpr, cw * 0.42);
-    this._drawNameplate(ctx, 16 * dpr, ch - 56 * dpr, npW, 44 * dpr, a, infoA, colA, dpr, false);
-    this._drawNameplate(ctx, cw - npW - 16 * dpr, ch - 56 * dpr, npW, 44 * dpr, b, infoB, colB, dpr, true);
-  }
-
-  // ── 2) 쌍둥이 마법 거울 (twin_mirrors) ──
-  _drawTwinMirrors(ctx, cw, ch, time, dpr, ease, a, b, infoA, infoB, colA, colB) {
-    const bg = ctx.createLinearGradient(0, 0, 0, ch);
-    bg.addColorStop(0, '#0D1230'); bg.addColorStop(0.55, '#1B2559'); bg.addColorStop(1, '#12183A');
-    ctx.fillStyle = bg; ctx.fillRect(0, 0, cw, ch);
-
-    for (let i = 0; i < 42; i++) {
-      const sx = ((i * 97.3) % 1) * cw, sy = ((i * 53.7) % 1) * ch;
-      ctx.fillStyle = `rgba(255, 226, 154, ${(0.35 + Math.sin(time * 3 + i) * 0.35).toFixed(2)})`;
-      const sz = (i % 3 === 0 ? 3 : 2) * dpr; ctx.fillRect(sx, sy, sz, sz);
-    }
-
-    const rx = cw * 0.225 * (0.85 + ease * 0.15), ry = ch * 0.355 * (0.85 + ease * 0.15);
-    const cy = ch * 0.53, cxA = cw * 0.27, cxB = cw * 0.73;
-
-    const drawPortal = (cx, buf, col, agent, info) => {
-      const aura = ctx.createRadialGradient(cx, cy, rx * 0.4, cx, cy, rx * 1.25);
-      aura.addColorStop(0, col + '55'); aura.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = aura; ctx.beginPath(); ctx.ellipse(cx, cy, rx * 1.25, ry * 1.2, 0, 0, Math.PI * 2); ctx.fill();
-
-      ctx.save(); ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.clip();
-      this._drawCover(ctx, buf, cx - rx, cy - ry, rx * 2, ry * 2); ctx.restore();
-
-      ctx.strokeStyle = '#EAB308'; ctx.lineWidth = 4.5 * dpr;
-      ctx.beginPath(); ctx.ellipse(cx, cy, rx + 2 * dpr, ry + 2 * dpr, 0, 0, Math.PI * 2); ctx.stroke();
-      ctx.strokeStyle = col; ctx.lineWidth = 2 * dpr;
-      ctx.beginPath(); ctx.ellipse(cx, cy, rx - 3 * dpr, ry - 3 * dpr, 0, 0, Math.PI * 2); ctx.stroke();
-
-      const runes = ['✦', '◈', '⟡', '✧', '❖', '✶', '☉', '☽'];
-      ctx.fillStyle = '#FDE68A'; ctx.font = `bold ${Math.round(11 * dpr)}px sans-serif`;
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      for (let r = 0; r < runes.length; r++) {
-        const ang = time * 0.45 + (r * Math.PI * 2) / runes.length;
-        ctx.fillText(runes[r], cx + Math.cos(ang) * (rx + 12 * dpr), cy + Math.sin(ang) * (ry + 10 * dpr));
-      }
-
-      const npW = Math.min(rx * 1.9, 280 * dpr);
-      this._drawNameplate(ctx, cx - npW / 2, cy + ry - 18 * dpr, npW, 42 * dpr, agent, info, col, dpr, false);
-      this.hitPanes.push({ agent, rect: { x: cx - rx, y: cy - ry, w: rx * 2, h: ry * 2 } });
-    };
-
-    drawPortal(cxA, this.bufs[0], colA, a, infoA);
-    drawPortal(cxB, this.bufs[1], colB, b, infoB);
-
-    const topX = cw * 0.5, topY = 58 * dpr, gemR = 15 * dpr;
-    ctx.save();
-    ctx.beginPath(); ctx.moveTo(topX, topY - gemR); ctx.lineTo(topX, topY + gemR); ctx.lineTo(topX - gemR * 0.9, topY); ctx.closePath();
-    ctx.fillStyle = colA; ctx.fill();
-    ctx.beginPath(); ctx.moveTo(topX, topY - gemR); ctx.lineTo(topX + gemR * 0.9, topY); ctx.lineTo(topX, topY + gemR); ctx.closePath();
-    ctx.fillStyle = colB; ctx.fill();
-    ctx.strokeStyle = '#FDE047'; ctx.lineWidth = 2.2 * dpr;
-    ctx.beginPath(); ctx.moveTo(topX, topY - gemR); ctx.lineTo(topX + gemR * 0.9, topY); ctx.lineTo(topX, topY + gemR); ctx.lineTo(topX - gemR * 0.9, topY); ctx.closePath(); ctx.stroke();
-
-    const ribW = 154 * dpr, ribH = 22 * dpr;
-    ctx.fillStyle = 'rgba(20, 14, 38, 0.92)'; ctx.fillRect(topX - ribW / 2, topY + gemR + 5 * dpr, ribW, ribH);
-    ctx.strokeStyle = '#EAB308'; ctx.lineWidth = 1.6 * dpr; ctx.strokeRect(topX - ribW / 2, topY + gemR + 5 * dpr, ribW, ribH);
-    ctx.fillStyle = '#FEF08A'; ctx.font = `800 ${Math.round(11 * dpr)}px "Pretendard", sans-serif`; ctx.textAlign = 'center';
-    ctx.fillText('✦ 쌍성 소환 ✦', topX, topY + gemR + 20 * dpr);
-    ctx.restore();
-  }
-
-  // ── 3) 협동 에너지 링크 (coop_link) ──
-  _drawCoopLink(ctx, cw, ch, time, dpr, ease, a, b, infoA, infoB, colA, colB) {
-    this._drawCover(ctx, this.bufs[0], 0, 0, cw, ch);
-    ctx.strokeStyle = colA; ctx.lineWidth = 4 * dpr; ctx.strokeRect(2 * dpr, 2 * dpr, cw - 4 * dpr, ch - 4 * dpr);
-
-    const hexR = Math.min(cw, ch) * 0.27 * (0.75 + ease * 0.25);
-    const hx = cw - hexR - 28 * dpr, hy = ch - hexR - 46 * dpr;
-    const hexPath = () => {
-      ctx.beginPath();
-      for (let i = 0; i < 6; i++) {
-        const ang = (Math.PI / 3) * i - Math.PI / 6;
-        const px = hx + Math.cos(ang) * hexR, py = hy + Math.sin(ang) * hexR;
-        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-      }
-      ctx.closePath();
-    };
-
-    const startX = cw * 0.34, startY = ch * 0.48, ctrlX = cw * 0.56, ctrlY = ch * 0.26;
-    const beamGrad = ctx.createLinearGradient(startX, startY, hx, hy);
-    beamGrad.addColorStop(0, colA); beamGrad.addColorStop(1, colB);
-
-    ctx.save();
-    ctx.strokeStyle = beamGrad; ctx.lineWidth = (4 + Math.sin(time * 8) * 1.5) * dpr;
-    ctx.shadowColor = colB; ctx.shadowBlur = 14 * dpr;
-    ctx.beginPath(); ctx.moveTo(startX, startY); ctx.quadraticCurveTo(ctrlX, ctrlY, hx, hy); ctx.stroke();
-    ctx.shadowBlur = 0;
-    for (let i = 0; i < 7; i++) {
-      const t = ((time * 0.85 + i / 7) % 1), mt = 1 - t;
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.arc(mt * mt * startX + 2 * mt * t * ctrlX + t * t * hx, mt * mt * startY + 2 * mt * t * ctrlY + t * t * hy, 3.8 * dpr, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-
-    ctx.save(); hexPath(); ctx.clip();
-    this._drawCover(ctx, this.bufs[1], hx - hexR, hy - hexR, hexR * 2, hexR * 2); ctx.restore();
-    ctx.save(); hexPath();
-    ctx.strokeStyle = '#090D16'; ctx.lineWidth = 8 * dpr; ctx.stroke();
-    ctx.strokeStyle = beamGrad; ctx.lineWidth = 3.5 * dpr; ctx.stroke();
-    ctx.restore();
-
-    this.hitPanes.push(
-      { agent: a, rect: { x: 0, y: 48 * dpr, w: cw * 0.62, h: ch - 104 * dpr } },
-      { agent: b, rect: { x: hx - hexR, y: hy - hexR, w: hexR * 2, h: hexR * 2 } }
-    );
-
-    const bw = 156 * dpr, bh = 26 * dpr;
-    ctx.fillStyle = 'rgba(9, 13, 24, 0.92)'; ctx.fillRect(cw * 0.5 - bw / 2, 48 * dpr, bw, bh);
-    ctx.strokeStyle = beamGrad; ctx.lineWidth = 2 * dpr; ctx.strokeRect(cw * 0.5 - bw / 2, 48 * dpr, bw, bh);
-    ctx.fillStyle = '#F8FAFC'; ctx.font = `800 ${Math.round(11.5 * dpr)}px "JetBrains Mono", sans-serif`; ctx.textAlign = 'center';
-    ctx.fillText('🔗 LINK ×2 · 협동 지시', cw * 0.5, 65 * dpr);
-
-    const npW = Math.min(295 * dpr, cw * 0.44);
-    this._drawNameplate(ctx, 16 * dpr, ch - 56 * dpr, npW, 42 * dpr, a, infoA, colA, dpr, false);
-    this._drawNameplate(ctx, hx - Math.min(hexR * 1.05, 145 * dpr), hy + hexR - 14 * dpr, Math.min(hexR * 2.1, 290 * dpr), 40 * dpr, b, infoB, colB, dpr, false);
-  }
-
-  // ── 4) 전술 상하 레이더 (tactical_radar) ──
-  _drawTacticalRadar(ctx, cw, ch, time, dpr, ease, a, b, infoA, infoB, colA, colB) {
-    const midY = Math.round(ch * 0.5), divH = 22 * dpr;
-    const topH = midY - divH / 2, botY = midY + divH / 2, botH = ch - botY;
-
-    this._drawCover(ctx, this.bufs[0], 0, 0, cw, topH);
-    this._drawCover(ctx, this.bufs[1], 0, botY, cw, botH);
-    this.hitPanes.push(
-      { agent: a, rect: { x: 0, y: 46 * dpr, w: cw, h: topH - 46 * dpr } },
-      { agent: b, rect: { x: 0, y: botY, w: cw, h: botH - 46 * dpr } }
-    );
-
-    const scanY = (time * 85 * dpr) % ch;
-    ctx.fillStyle = 'rgba(34, 211, 238, 0.14)'; ctx.fillRect(0, scanY, cw, 3 * dpr);
-
-    ctx.fillStyle = '#07111A'; ctx.fillRect(0, topH, cw, divH);
-    const dGrad = ctx.createLinearGradient(0, midY, cw, midY);
-    dGrad.addColorStop(0, colA); dGrad.addColorStop(0.5, '#22D3EE'); dGrad.addColorStop(1, colB);
-    ctx.fillStyle = dGrad; ctx.fillRect(0, topH, cw, 2 * dpr); ctx.fillRect(0, botY - 2 * dpr, cw, 2 * dpr);
-
-    const ctxA = Math.min(100, a.contextPct || 55) / 100, ctxB = Math.min(100, b.contextPct || 65) / 100;
-    const halfGauge = cw * 0.32;
-    ctx.fillStyle = '#1E293B';
-    ctx.fillRect(cw * 0.5 - halfGauge - 68 * dpr, midY - 4 * dpr, halfGauge, 8 * dpr);
-    ctx.fillRect(cw * 0.5 + 68 * dpr, midY - 4 * dpr, halfGauge, 8 * dpr);
-    ctx.fillStyle = colA; ctx.fillRect(cw * 0.5 - 68 * dpr - halfGauge * ctxA, midY - 4 * dpr, halfGauge * ctxA, 8 * dpr);
-    ctx.fillStyle = colB; ctx.fillRect(cw * 0.5 + 68 * dpr, midY - 4 * dpr, halfGauge * ctxB, 8 * dpr);
-    ctx.fillStyle = '#67E8F9'; ctx.font = `800 ${Math.round(10.5 * dpr)}px "JetBrains Mono", monospace`; ctx.textAlign = 'center';
-    ctx.fillText('RADAR DUAL-SYNC', cw * 0.5, midY + 3.5 * dpr);
-
-    // P1 #7 fix: Place bottom pane nameplate cleanly at bottom edge (ch - 50*dpr) so stacked roster/quip pills NEVER hit the center divider!
-    const npW = Math.min(320 * dpr, cw * 0.48);
-    this._drawNameplate(ctx, 18 * dpr, topH - 50 * dpr, npW, 42 * dpr, a, infoA, colA, dpr, false);
-    this._drawNameplate(ctx, cw - npW - 18 * dpr, ch - 50 * dpr, npW, 42 * dpr, b, infoB, colB, dpr, true);
-  }
-
-  // ── 5) 시네마 필름스트립 (filmstrip) ──
-  _drawFilmstrip(ctx, cw, ch, time, dpr, ease, a, b, infoA, infoB, colA, colB) {
-    ctx.fillStyle = '#0D0B0A'; ctx.fillRect(0, 0, cw, ch);
-    const barH = Math.round(ch * 0.095), stripW = Math.round(30 * dpr);
-    const frameW = Math.round((cw - stripW - 40 * dpr) / 2), frameH = Math.round(ch - barH * 2 - 20 * dpr);
-    const fY = barH + 10 * dpr, fAX = 16 * dpr, fBX = cw - 16 * dpr - frameW;
-
-    const drawTilted = (fx, buf, tilt, col) => {
-      ctx.save(); ctx.translate(fx + frameW / 2, fY + frameH / 2); ctx.rotate(tilt);
-      ctx.beginPath(); ctx.rect(-frameW / 2, -frameH / 2, frameW, frameH); ctx.clip();
-      this._drawCover(ctx, buf, -frameW / 2, -frameH / 2, frameW, frameH);
-      ctx.restore();
-      ctx.save(); ctx.translate(fx + frameW / 2, fY + frameH / 2); ctx.rotate(tilt);
-      ctx.strokeStyle = col; ctx.lineWidth = 2.4 * dpr; ctx.strokeRect(-frameW / 2, -frameH / 2, frameW, frameH);
-      ctx.restore();
-    };
-    drawTilted(fAX, this.bufs[0], -0.02, colA);
-    drawTilted(fBX, this.bufs[1], 0.02, colB);
-    this.hitPanes.push(
-      { agent: a, rect: { x: fAX, y: fY, w: frameW, h: frameH } },
-      { agent: b, rect: { x: fBX, y: fY, w: frameW, h: frameH } }
-    );
-
-    const sx = Math.round(cw * 0.5 - stripW / 2);
-    ctx.fillStyle = '#070606'; ctx.fillRect(sx, 0, stripW, ch);
-    const holeStep = 24 * dpr, scrollOff = (time * 36 * dpr) % holeStep;
-    ctx.fillStyle = '#E7E5E4';
-    for (let y = -holeStep + scrollOff; y < ch + holeStep; y += holeStep) ctx.fillRect(sx + 7 * dpr, y, stripW - 14 * dpr, 11 * dpr);
-
-    ctx.fillStyle = '#050505'; ctx.fillRect(0, 0, cw, barH); ctx.fillRect(0, ch - barH, cw, barH);
-    const secs = Math.floor(time) % 60, mins = Math.floor(time / 60) % 60;
-    ctx.fillStyle = '#FDE68A'; ctx.font = `800 ${Math.round(11 * dpr)}px "JetBrains Mono", monospace`; ctx.textAlign = 'left';
-    ctx.fillText(`🎬 SCENE 07 · TAKE 2 · 00:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')} · 35MM DUAL`, 18 * dpr, ch - barH * 0.35);
-
-    const npW = Math.min(frameW - 16 * dpr, 285 * dpr);
-    this._drawNameplate(ctx, fAX + 8 * dpr, ch - barH - 48 * dpr, npW, 42 * dpr, a, infoA, colA, dpr, false);
-    this._drawNameplate(ctx, fBX + frameW - npW - 8 * dpr, ch - barH - 48 * dpr, npW, 42 * dpr, b, infoB, colB, dpr, true);
-  }
-
-  _drawTopControlsAndQueue(ctx, cw, ch, dpr, colA, colB) {
+  _drawTopControlsAndQueue(ctx, cw, dpr) {
     // Top-left floating style/return overlay pills removed per user request for clean full-bleed cinema!
     this.hitStyleBtn = null;
     this.hitReturnBtn = null;
@@ -1243,15 +1045,19 @@ export class SplitDirector {
     // P1 #10 fix: Anchor queue chips at top-center (y = 10*dpr) so they NEVER collide with bottom nameplates!
     this.hitQueueChips = [];
     if (this.queue && this.queue.length > 0) {
-      const chipW = 148 * dpr, chipH = 24 * dpr, gap = 8 * dpr;
+      const chipH = 24 * dpr, gap = 8 * dpr;
+      const chipW = Math.min(148 * dpr, (cw - 32 * dpr - (this.queue.length - 1) * gap) / this.queue.length);
       const totalW = this.queue.length * chipW + (this.queue.length - 1) * gap;
       let cx = Math.round((cw - totalW) / 2);
       const cy = Math.round(10 * dpr);
       for (const q of this.queue) {
-        ctx.fillStyle = 'rgba(9, 13, 24, 0.92)'; ctx.fillRect(cx, cy, chipW, chipH);
-        ctx.strokeStyle = getProvColor(q); ctx.lineWidth = 1.5 * dpr; ctx.strokeRect(cx, cy, chipW, chipH);
-        ctx.fillStyle = '#E2E8F0'; ctx.font = `700 ${Math.round(9.5 * dpr)}px "Pretendard", sans-serif`; ctx.textAlign = 'left';
-        ctx.fillText(this._ellipsize(ctx, `+${getAgentDisplayName(q)}`, chipW - 16 * dpr), cx + 8 * dpr, cy + 15.5 * dpr);
+        // 9-slice brass queue chip with provider accent rail (no 1px strokeRect)
+        drawHudChip(ctx, cx, cy, chipW, chipH, `+${getAgentDisplayName(q)}`, {
+          accent: getProvColor(q),
+          corner: Math.round(9 * dpr),
+          font: `700 ${Math.round(9.5 * dpr)}px "Pretendard", sans-serif`,
+          color: '#E2E8F0'
+        });
         this.hitQueueChips.push({ agent: q, rect: { x: cx, y: cy, w: chipW, h: chipH } });
         cx += chipW + gap;
       }

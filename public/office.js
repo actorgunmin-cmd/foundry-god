@@ -8,6 +8,11 @@ import { pickMicroScene, getRandomMicroScene, renderMicroSceneStage, PHASE_META,
 import { BANTER_PAIRS, SOLO_QUIPS } from './rpgSystem.js';
 import { IsoWorldEngine } from './isoWorld.js';
 import { SplitDirector } from './splitDirector.js';
+import { hasHd2dAsset, preloadHd2d } from './hd2dStage.js';
+import { drawHudPlaque, drawHudChip } from './hud9slice.js';
+
+// Start decoding the HD-2D plates + diorama characters in the background (pixel worlds stay the fallback).
+preloadHd2d();
 
 const TILE = 16;
 const COLS = 40;
@@ -39,10 +44,10 @@ const LOUNGE_SPOTS = [
   { col: 35, row: 9,  dir: 'right', seated: false, tag: 'cafe' },
   { col: 29, row: 7,  dir: 'right', seated: false, tag: 'chat' },
   { col: 36, row: 6,  dir: 'left',  seated: false, tag: 'chat' },
-  // Huge Central Blackwell Plaza walking & hangout spots!
-  { col: 8,  row: 11, dir: 'down',  seated: false, tag: 'plaza' },
+  // Huge Central Blackwell Plaza walking & hangout spots (strictly clear of fans, oven, core & doorway wall!)
+  { col: 6,  row: 12, dir: 'down',  seated: false, tag: 'plaza' },
   { col: 17, row: 11, dir: 'down',  seated: false, tag: 'reactor' },
-  { col: 22, row: 12, dir: 'left',  seated: false, tag: 'plaza' },
+  { col: 18, row: 13, dir: 'left',  seated: false, tag: 'plaza' },
   { col: 12, row: 14, dir: 'up',    seated: false, tag: 'plaza' },
   // 🚻 Restroom Suite (화장실)
   { col: 28, row: 18, dir: 'up',    seated: false, tag: 'restroom' },
@@ -58,35 +63,35 @@ const CHAT_EMOTES = ['☕', '🎮', '💚', '✨', '⚡', 'NICE!'];
 
 const JENSEN_QUOTES = {
   sunny: [
-    '신이시여! 오늘 파운드리 완벽합니다! ☀️',
-    'The more you buy, the more you save!',
-    '오븐에서 갓 구운 블랙웰 GPU! 🔥',
-    '가죽자켓 핏 어때요 신이시여? 😎'
+    '오늘 파운드리 컨디션 완벽! ☀️',
+    'GPU 클러스터 풀가동 중! 🔥',
+    '갓 구운 코어 온도 안정적! ✨',
+    '오늘도 멋진 빌드 가자! 😎'
   ],
   rebuilding: [
-    '신의 축복이다!! 지붕 다시 짓자!! 🔨✨',
-    '드론들아 용접 풀가동!! 완벽 복구! 🏆',
-    '나이스!! 신께서 기뻐하십니다!! 💚'
+    '지붕 완벽 복구 중!! 🔨✨',
+    '드론 용접팀 풀가동!! 🏆',
+    '컨디션 빠르게 회복 중!! 💚'
   ],
   rain: [
-    '하늘이 흐려집니다... 컨텍스트 조심! 🌧️',
-    '우산 챙겨라 애들아... ☔',
-    '쿨링팬 더 돌려!! 🌀'
+    '하늘이 흐려집니다... 주의! 🌧️',
+    '컨텍스트 사용량 체크! ☔',
+    '쿨링팬 출력 업!! 🌀'
   ],
   storm: [
-    '⚠️ 야!! 누가 신 앞에서 헛짓거리야!!',
-    '천벌 내리기 전에 빨리 고쳐!! 🚨',
-    '헛돌지 말고 집중해!! ⚡'
+    '⚠️ 잠깐! 루프 점검 필요!',
+    '오류 원인 바로 잡자!! 🚨',
+    '집중해서 돌파하자!! ⚡'
   ],
   collapse: [
-    '🚨 신의 진노!! 지붕 무너졌어!!',
-    '으악 잔해 피해!! 완전 헛도는 중!! 💥',
-    '내 가죽자켓에 먼지 묻었잖아!! 😱'
+    '🚨 긴급! 지붕 붕괴 경보!!',
+    '잔해 피해!! 즉시 복구!! 💥',
+    '비상 프로토콜 가동!! 😱'
   ],
   flood: [
-    '🌊 토큰 대홍수!! 파이프 다 터졌다!!',
-    '다들 구명튜브 잡아!! 물 찬다!! 🛟💦',
-    '오리 인형까지 떠다니네!! 🦆'
+    '🌊 토큰 대홍수!! 파이프 파열!',
+    '구명튜브 잡아!! 물 찬다! 🛟',
+    '배수 펌프 가동 중!! 🦆'
   ]
 };
 
@@ -123,9 +128,18 @@ function buildGrid() {
       for (let dr = 0; dr < 2; dr++) g[d.deskRow + dr][d.deskCol + dc] = 1;
     }
   }
-  // Central Blackwell Reactor (cols 11..13, rows 10..11)
-  g[10][11] = 1; g[10][12] = 1; g[10][13] = 1;
-  g[11][11] = 1; g[11][12] = 1; g[11][13] = 1;
+  // Central Core Reactor + surrounding clearance (cols 10..14, rows 9..12)
+  for (let r = 9; r <= 12; r++) {
+    for (let c = 10; c <= 14; c++) g[r][c] = 1;
+  }
+  // Left & Right Giant Cooling Fans + Foundry Oven (strict walk-grid exclusion so NO actor ever stands on hardware!)
+  for (let r = 10; r <= 13; r++) {
+    for (let c = 1; c <= 3; c++) g[r][c] = 1;    // Left cooling fan (2.2, 11.5)
+    for (let c = 22; c <= 24; c++) g[r][c] = 1;  // Right cooling fan (23.2, 11.5)
+  }
+  for (let r = 8; r <= 10; r++) {
+    for (let c = 21; c <= 24; c++) g[r][c] = 1;  // Foundry oven (22.2, 8.8)
+  }
   // East Lounge coffee table, espresso bar & arcade
   g[6][31] = 1; g[6][32] = 1; g[7][31] = 1; g[7][32] = 1;
   g[9][36] = 1; g[9][37] = 1; g[10][36] = 1; g[10][37] = 1;
@@ -263,7 +277,7 @@ export class PixelOfficeEngine {
       x: 15 * TILE, y: 12 * TILE, z: 0, vz: 0,
       squashX: 1, squashY: 1, shockTimer: 0, blessTimer: 0,
       dir: 'down', path: [], animTime: 0, patrolTimer: 2.2,
-      quote: '신이시여! 확장된 대형 파운드리 캠퍼스 가동! 💚', quoteTimer: 5.5, jumpTimer: 0
+      quote: '파운드리 캠퍼스 풀가동 중! ⚡', quoteTimer: 5.5, jumpTimer: 0
     };
 
     this.pets = [
@@ -532,10 +546,15 @@ export class PixelOfficeEngine {
         const my = pt.y * (272 / WORLD_H);
         // Dedicated Archipelago Return Button: micro_stage/tower/fantasy_realm/robot_factory draw bottom-right (382..442, 224..246),
         // standard mission worlds draw top-left (6..74, 42..68) — check exact hitbox per scene (Fable P1 #3)!
-        const usesBottomRightReturn = this.activeScene === 'micro_stage' || this.activeScene === 'tower' || this.activeScene === 'fantasy_realm' || this.activeScene === 'robot_factory';
-        const hitReturn = usesBottomRightReturn
-          ? (mx >= 376 && mx <= 444 && my >= 220 && my <= 248)
-          : (mx >= 6 && mx <= 74 && my >= 42 && my <= 68);
+        // Exact shared button hitboxes matching drawn coordinates (tower: 376..438 x 253..268, micro_stage: 382..440 x 246..264)
+        const returnRect = this.activeScene === 'tower'
+          ? { x: 376, y: 253, w: 62, h: 15 }
+          : this.activeScene === 'micro_stage'
+            ? { x: 382, y: 246, w: 58, h: 18 }
+            : (this.activeScene === 'fantasy_realm' || this.activeScene === 'robot_factory')
+              ? { x: 382, y: 224, w: 58, h: 20 }
+              : { x: 6, y: 42, w: 68, h: 26 };
+        const hitReturn = mx >= returnRect.x && mx <= returnRect.x + returnRect.w && my >= returnRect.y && my <= returnRect.y + returnRect.h;
         if (hitReturn) {
           this.setCameraMode('iso_campus');
           this.callbacks.onCameraChange?.('iso_campus');
@@ -759,8 +778,8 @@ export class PixelOfficeEngine {
     const cx = (clientX - rect.left) * dpr;
     const cy = (clientY - rect.top) * dpr;
     return {
-      x: (cx - this.view.offsetX) / this.view.scale,
-      y: (cy - this.view.offsetY) / this.view.scale
+      x: (cx - this.view.offsetX) / this.view.scale - (this._lastShakeX || 0),
+      y: (cy - this.view.offsetY) / this.view.scale - (this._lastShakeY || 0)
     };
   }
 
@@ -963,7 +982,8 @@ export class PixelOfficeEngine {
     if (this.rafId) return;
     this.lastTs = performance.now();
     const tick = (ts) => {
-      const dt = Math.min(0.05, (ts - this.lastTs) / 1000);
+      // Chrome may timestamp the first frame just before start() reads performance.now().
+      const dt = Math.max(0, Math.min(0.05, (ts - this.lastTs) / 1000));
       this.lastTs = ts;
       this.update(dt);
       this.render();
@@ -1069,7 +1089,7 @@ export class PixelOfficeEngine {
     this.waterLevel += (targetWater - this.waterLevel) * Math.min(1, dt * waterRate * 3.5);
     if (Math.abs(this.waterLevel - targetWater) < 0.005) this.waterLevel = targetWater;
 
-    const targetDamage = this.weather === 'collapse' ? 1.0 : this.weather === 'rebuilding' ? 0.38 : this.weather === 'storm' ? 0.22 : 0.0;
+    const targetDamage = this.weather === 'collapse' ? 1.0 : this.weather === 'storm' ? 0.22 : 0.0;
     this.roofDamage += (targetDamage - this.roofDamage) * Math.min(1, dt * 1.6);
 
     const targetStorm = (this.weather === 'storm' || this.weather === 'collapse') ? 1.0 : this.weather === 'rain' ? 0.55 : 0.0;
@@ -1256,10 +1276,14 @@ export class PixelOfficeEngine {
         pet.waitTimer -= dt;
         if (pet.waitTimer <= 0) {
           pet.waitTimer = 3.5 + Math.random() * 5.5;
-          for (let tries = 0; tries < 10; tries++) {
+          for (let tries = 0; tries < 14; tries++) {
             const rc = 2 + Math.floor(Math.random() * (COLS - 4));
             const rr = 3 + Math.floor(Math.random() * (ROWS - 5));
-            if (this.grid[rr][rc] === 0) { pet.path = findPath(this.grid, pet.x / TILE, pet.y / TILE, rc, rr); break; }
+            const distChief = Math.hypot(rc - this.jensen.x / TILE, rr - this.jensen.y / TILE);
+            if (rc !== 25 && this.grid[rr][rc] === 0 && distChief >= 3.2) {
+              pet.path = findPath(this.grid, pet.x / TILE, pet.y / TILE, rc, rr);
+              break;
+            }
           }
         }
       }
@@ -1298,17 +1322,19 @@ export class PixelOfficeEngine {
       if (j.patrolTimer <= 0) {
         j.patrolTimer = 6.0 + Math.random() * 5.0;
         const busyActors = [...this.actors.values()].filter((a) => a.data.isBusy && a.deskId);
-        let tc = 11, tr = 8;
-        if (busyActors.length > 0 && Math.random() < 0.72) {
+        let tc = 17, tr = 13;
+        const openWaypoints = [[6, 12], [17, 13], [8, 14], [19, 14], [28, 8], [32, 11], [35, 18], [29, 19], [6, 14]];
+        if (busyActors.length > 0 && Math.random() < 0.55) {
           const target = busyActors[Math.floor(Math.random() * busyActors.length)];
           const desk = DESKS.find((d) => d.id === target.deskId);
           if (desk) {
-            tc = Math.max(2, Math.min(16, desk.seatCol + (Math.random() < 0.5 ? 1 : -1)));
-            tr = desk.seatRow + 1 <= 14 ? desk.seatRow + 1 : desk.seatRow - 1;
+            const candCol = Math.max(4, Math.min(20, desk.seatCol + (desk.seatCol < 12 ? 2 : -2)));
+            const candRow = desk.seatRow <= 8 ? 13 : 14;
+            if (this.grid[candRow]?.[candCol] === 0) { tc = candCol; tr = candRow; }
+            else [tc, tr] = openWaypoints[Math.floor(Math.random() * openWaypoints.length)];
           }
         } else {
-          const waypoints = [[21, 11], [15, 11], [9, 11], [18, 14], [28, 8], [32, 11], [35, 18], [29, 19], [6, 13]];
-          [tc, tr] = waypoints[Math.floor(Math.random() * waypoints.length)];
+          [tc, tr] = openWaypoints[Math.floor(Math.random() * openWaypoints.length)];
         }
         j.path = findPath(this.grid, j.x / TILE, j.y / TILE, tc, tr);
       }
@@ -1338,17 +1364,31 @@ export class PixelOfficeEngine {
     ctx.fillRect(0, 0, cw, ch);
 
     const rawScale = Math.min(cw / WORLD_W, ch / WORLD_H);
-    const scale = rawScale >= 2 ? Math.floor(rawScale * 4) / 4 : Math.max(0.75, rawScale);
-    const ox = Math.floor((cw - WORLD_W * scale) / 2);
-    const oy = Math.floor((ch - WORLD_H * scale) / 2);
-    this.view = { scale, offsetX: ox, offsetY: oy };
+    const isPortraitHero = this.activeScene === 'hq' && cw >= 720 * dpr && (cw / ch) <= 1.50;
+    // HD-2D PBR worlds: continuous fit at native device resolution.
+    // 3:4 Portrait Commercial Hero (e.g. 1080x1440): fill 100% height & width with zero black sidebars, framing Foundry HQ + Cafe!
+    // Desktop / Mobile Pixel worlds: crisp quarter-step scale.
+    const hd2d = this.activeScene !== 'hq' && this.activeScene !== 'micro_stage' && hasHd2dAsset(this.activeScene);
+    const scale = isPortraitHero
+      ? (ch / WORLD_H)
+      : (hd2d ? rawScale : (rawScale >= 2 ? Math.floor(rawScale * 4) / 4 : rawScale));
+    ctx.imageSmoothingEnabled = hd2d;
+    if (hd2d) ctx.imageSmoothingQuality = 'high';
+    // Opus B: In 3:4 portrait hero, trim the 14px left exterior wall border so CAFE BAR marquee (col 29.4..35.0) & lounge fit 100% inside frame!
+    const ox = isPortraitHero ? -Math.round(14 * scale) : Math.floor((cw - WORLD_W * scale) / 2);
+    const oy = isPortraitHero ? 0 : Math.floor((ch - WORLD_H * scale) / 2);
+    const visibleLeft = isPortraitHero ? Math.max(0, -ox / scale) : 0;
+    this.view = { scale, offsetX: ox, offsetY: oy, visibleLeft, visibleRight: Math.min(WORLD_W, (cw - ox) / scale) };
 
     const sx = this.shakeTime > 0 ? (Math.random() - 0.5) * 2 * this.shakeMag : 0;
     const sy = this.shakeTime > 0 ? (Math.random() - 0.5) * 2 * this.shakeMag : 0;
+    this._lastShakeX = sx;
+    this._lastShakeY = sy;
 
-    if (this.splitDirector.active) {
+    const splitRendered = this.splitDirector.render(ctx, cw, ch, this.time, this.assets, dpr);
+    this.canvas.parentElement?.classList.toggle('is-split', splitRendered);
+    if (splitRendered) {
       this.pipRect = null;
-      this.splitDirector.render(ctx, cw, ch, this.time, this.assets, dpr);
       return;
     }
 
@@ -1366,46 +1406,36 @@ export class PixelOfficeEngine {
     if (this.activeScene === 'micro_stage') {
       this.pipRect = null;
       const featured = this.getFeaturedMissionAgent();
-      const scene = this.currentMicroScene || pickMicroScene(featured?.phase || 'thinking', 0, featured?.title || '');
+      const selected = this.currentMicroScene;
+      const scene = selected && PHASE_META[selected.phase] && CAMERA_ANGLES[selected.angle] && typeof selected.title === 'string'
+        ? selected : pickMicroScene(featured?.phase || 'thinking', 0, featured?.title || '');
       ctx.save();
       ctx.scale(WORLD_W / 448, WORLD_H / 272);
-      renderMicroSceneStage(ctx, 448, 272, this.time, scene, featured, this.assets);
+      // H1: Pass hideBadge:true so ONLY ONE crisp dynamic-width plaque renders (zero double title, zero ellipsis!)
+      renderMicroSceneStage(ctx, 448, 272, this.time, scene, featured, this.assets, { hideBadge: true });
 
-      // Crystal-clear "WHAT'S RUNNING + WHY THIS MICRO-SCENE?" Cause-and-Effect Strip!
-      const pMeta = PHASE_META[scene.phase] || { icon: '💭', label: scene.phase, color: '#38BDF8' };
+      const pMeta = PHASE_META[scene.phase] || { icon: '💭', label: scene.phase, color: '#e8c47a' };
       const aMeta = CAMERA_ANGLES[scene.angle] || { label: scene.angle };
-      ctx.fillStyle = 'rgba(5, 9, 14, 0.9)';
-      ctx.fillRect(8, 8, 448 - 16, 22);
-      ctx.strokeStyle = pMeta.color || '#76B900';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(8.5, 8.5, 448 - 17, 21);
-      ctx.fillStyle = pMeta.color || '#BEF264';
-      ctx.font = 'bold 6.5px "JetBrains Mono", monospace';
-      const who = featured ? `[${(BRAND_THEMES[featured.provider]?.koName || featured.provider)}] ${featured.title.slice(0, 22)}` : '[AI 멀티버스 시네마]';
-      ctx.fillText(`${pMeta.icon} ${pMeta.label} · ${aMeta.label || scene.angle} │ ${who}`, 14, 17);
-      ctx.fillStyle = '#CBD5E1';
-      ctx.font = '600 6px "Pretendard", sans-serif';
-      const why = featured
-        ? `원인: ${featured.activity?.label || '실시간 활동'} (${featured.activity?.detail || scene.title}) → 166종 중 "${scene.title}" 재생`
-        : `166종 세부 씬 중 "${scene.title}" — 화면 클릭 시 다음 랜덤 씬 전환!`;
-      ctx.fillText(why.slice(0, 74), 14, 26);
+      const who = featured ? `${BRAND_THEMES[featured.provider]?.koName || featured.provider}` : '멀티버스 시네마';
+      const topLine = `${pMeta.icon} ${pMeta.label} · ${aMeta.label || scene.angle} │ ${who}`;
+      const subLine = `${scene.title} — "${scene.quip}"`;
+      ctx.font = '800 6.2px "Pretendard", "Malgun Gothic", sans-serif';
+      const w1 = ctx.measureText(topLine).width;
+      ctx.font = '600 5.8px "Pretendard", "Malgun Gothic", sans-serif';
+      const w2 = ctx.measureText(subLine).width;
+      const plaqueW = Math.min(432, Math.max(190, Math.ceil(Math.max(w1, w2)) + 20));
+      drawHudPlaque(ctx, 6, 6, plaqueW, 24, { corner: 6 });
+      ctx.fillStyle = '#fde68a';
+      ctx.font = '800 6.2px "Pretendard", "Malgun Gothic", sans-serif';
+      ctx.fillText(topLine, 14, 15.5);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '600 5.8px "Pretendard", "Malgun Gothic", sans-serif';
+      ctx.fillText(subLine, 14, 24.5);
 
-      // Dedicated HQ Return Button in bottom-right + Next Scene chip
-      const bx = 448 - 66, by = 272 - 46, bw = 56, bh = 16;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
-      ctx.fillRect(bx, by, bw, bh);
-      ctx.strokeStyle = '#76B900';
-      ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
-      ctx.fillStyle = '#BEF264';
-      ctx.font = 'bold 7px "JetBrains Mono", monospace';
-      ctx.fillText('🏢 HQ 복귀', bx + 7, by + 11);
-
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-      ctx.fillRect(bx - 64, by, 58, bh);
-      ctx.strokeStyle = '#FACC15';
-      ctx.strokeRect(bx - 63.5, by + 0.5, 57, bh - 1);
-      ctx.fillStyle = '#FEF08A';
-      ctx.fillText('🎲 다음 씬', bx - 57, by + 11);
+      // Sculpted 3D 9-Slice Brass Buttons (ZERO flat neon strokeRect!)
+      const bx = 448 - 66, by = 272 - 26, bw = 58, bh = 18;
+      drawHudChip(ctx, bx, by, bw, bh, '🌍 군도 복귀', { corner: 5, color: '#fef3c7', font: '700 6px Pretendard, sans-serif', align: 'center' });
+      drawHudChip(ctx, bx - 66, by, 60, bh, '🎲 다음 씬', { corner: 5, color: '#fde68a', font: '700 6px Pretendard, sans-serif', align: 'center' });
       ctx.restore();
     } else if (this.activeScene !== 'hq') {
       this.pipRect = null;
@@ -1503,7 +1533,7 @@ export class PixelOfficeEngine {
     const activeCameo = this.cameos.getActiveSummary?.()[0] || null;
     let line1 = '';
     let line2 = '';
-    let border = '#76B900';
+    let border = '#d4a853';
 
     if (activeCameo) {
       border = '#FACC15';
@@ -1546,28 +1576,27 @@ export class PixelOfficeEngine {
       const pMeta = PHASE_META[featured.phase] || { icon: '⚡', label: '작업' };
       border = theme.primary;
       line1 = `${theme.glyph} ${theme.koName} [${pMeta.icon} ${pMeta.label}] · ${featured.title.slice(0, 22)}`;
-      line2 = `현재: ${featured.activity?.label || '대기 중'}${featured.activity?.detail ? ' — ' + featured.activity.detail.slice(0, 26) : ''} (CTX ${featured.contextPct || 20}%)`;
+      line2 = `현재: ${featured.activity?.label || '대기 중'}${featured.activity?.detail ? ' — ' + featured.activity.detail.slice(0, 26) : ''}${Number.isFinite(featured.contextPct) ? ' · CTX ' + featured.contextPct + '%' : ''}`;
     } else {
       return;
     }
 
-    const bx = 8, by = WORLD_H - 36, bw = 276, bh = 23;
-    // Shift up slightly when red/blue hazard ticker is running at bottom
+    const bx = Math.max(8, Math.round((this.view?.visibleLeft || 0) + 6)), by = WORLD_H - 36, bw = 276, bh = 23;
     const adjY = (this.weather === 'storm' || this.weather === 'collapse' || this.weather === 'flood') ? by - 11 : by;
     ctx.save();
-    ctx.fillStyle = 'rgba(5, 9, 12, 0.88)';
-    ctx.fillRect(bx, adjY, bw, bh);
-    ctx.strokeStyle = border;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(bx + 0.5, adjY + 0.5, bw - 1, bh - 1);
-    ctx.fillStyle = border;
-    ctx.fillRect(bx, adjY, 3, bh);
+    drawHudPlaque(ctx, bx, adjY, bw, bh, { corner: 5, accent: border });
+    const clipTxt = (str, maxW) => {
+      let s = String(str || '');
+      if (ctx.measureText(s).width <= maxW) return s;
+      while (s.length > 3 && ctx.measureText(s + '…').width > maxW) s = s.slice(0, -1);
+      return s.trimEnd() + '…';
+    };
     ctx.fillStyle = '#F8FAFC';
     ctx.font = 'bold 6.5px "Pretendard", "Malgun Gothic", sans-serif';
-    ctx.fillText(line1.slice(0, 44), bx + 7, adjY + 9);
+    ctx.fillText(clipTxt(line1, bw - 14), bx + 7, adjY + 9);
     ctx.fillStyle = '#CBD5E1';
     ctx.font = '600 5.8px "Pretendard", "Malgun Gothic", sans-serif';
-    ctx.fillText(line2.slice(0, 52), bx + 7, adjY + 19);
+    ctx.fillText(clipTxt(line2, bw - 14), bx + 7, adjY + 19);
     ctx.restore();
   }
 
@@ -1690,25 +1719,33 @@ export class PixelOfficeEngine {
       ctx.restore();
     }
 
-    if (this.roofDamage > 0.25) {
+    if (this.weather === 'collapse' && this.roofDamage > 0.45) {
+      // Sculpted architectural skylight fracture & warning strobe ONLY during true roof collapse (zero raw black box!)
       ctx.save();
-      const breachW = Math.round(this.roofDamage * 150);
+      const breachW = Math.round(this.roofDamage * 116);
       const bx = Math.round(145 - breachW / 2);
-      ctx.fillStyle = '#03060E';
-      ctx.fillRect(bx, 0, breachW, 24);
-      ctx.fillStyle = '#991B1B';
-      ctx.fillRect(bx - 4, 18, 22, 4);
-      ctx.fillRect(bx + breachW - 18, 18, 22, 4);
-      for (let i = 0; i < 3; i++) {
-        const wx = bx + 18 + i * Math.max(18, breachW / 3);
-        const sway = Math.sin(this.time * 6 + i * 2) * 3;
-        ctx.strokeStyle = '#475569';
-        ctx.lineWidth = 1.2;
+      const pulse = 0.55 + 0.45 * Math.sin(this.time * 10);
+      ctx.fillStyle = `rgba(239, 68, 68, ${(0.18 * pulse).toFixed(2)})`;
+      ctx.fillRect(bx, 6, breachW, 24);
+      ctx.strokeStyle = '#94A3B8';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(bx + 8, 8); ctx.lineTo(bx + breachW * 0.35, 19); ctx.lineTo(bx + breachW * 0.52, 12);
+      ctx.lineTo(bx + breachW * 0.78, 26); ctx.lineTo(bx + breachW - 8, 10);
+      ctx.stroke();
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(bx - 2, 26, 20, 3);
+      ctx.fillRect(bx + breachW - 18, 26, 20, 3);
+      for (let i = 0; i < 2; i++) {
+        const wx = bx + 22 + i * Math.max(24, breachW / 2);
+        const sway = Math.sin(this.time * 6 + i * 2) * 2.5;
+        ctx.strokeStyle = '#64748B';
+        ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(wx, 18); ctx.quadraticCurveTo(wx + sway, 30, wx - sway, 40); ctx.stroke();
+        ctx.moveTo(wx, 26); ctx.quadraticCurveTo(wx + sway, 33, wx - sway, 39); ctx.stroke();
         if (Math.floor(this.time * 12 + i) % 3 === 0) {
           ctx.fillStyle = '#FEF08A';
-          ctx.fillRect(Math.round(wx - sway - 1), 39, 3, 3);
+          ctx.fillRect(Math.round(wx - sway - 1), 38, 2.5, 2.5);
         }
       }
       ctx.restore();
@@ -1716,17 +1753,14 @@ export class PixelOfficeEngine {
 
     if (this.rebuildProgress > 0.15) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([4, 3]);
-      ctx.strokeRect(56, 8, 200, 18);
-      ctx.setLineDash([]);
+      // Place rebuilding banner cleanly at top-right of central corridor (zero overlap with core plaza or CEO!)
+      drawHudChip(ctx, 18 * TILE, 7.2 * TILE, 108, 14, '🔧 지붕 복구 중', { corner: 5, accent: '#facc15', color: '#fef3c7', font: '700 5.6px Pretendard, sans-serif', align: 'center' });
       for (const d of this.builderDrones) {
         const dy = Math.round(d.y + Math.sin(this.time * 6 + d.phase) * 3);
         const dx = Math.round(d.x);
-        ctx.fillStyle = '#FACC15'; ctx.fillRect(dx - 5, dy - 3, 10, 6);
+        ctx.fillStyle = '#D4A853'; ctx.fillRect(dx - 5, dy - 3, 10, 6);
         ctx.fillStyle = '#0F172A'; ctx.fillRect(dx - 3, dy - 1, 6, 2);
-        ctx.fillStyle = '#76B900'; ctx.fillRect(dx - 1, dy - 1, 2, 2);
+        ctx.fillStyle = '#FDE68A'; ctx.fillRect(dx - 1, dy - 1, 2, 2);
         ctx.fillStyle = '#E2E8F0'; ctx.fillRect(dx - 7, dy - 5, 14, 1);
         ctx.strokeStyle = '#FEF08A';
         ctx.beginPath(); ctx.moveTo(dx, dy - 3); ctx.lineTo(dx + Math.sin(this.time * 24) * 3, 16); ctx.stroke();
@@ -1769,152 +1803,196 @@ export class PixelOfficeEngine {
     const featured = this.getFeaturedMissionAgent();
     if (!featured) { this.pipRect = null; return; }
     const pw = 108, ph = 66;
-    const px = WORLD_W - pw - 10, py = WORLD_H - ph - 14;
+    const visR = this.view?.visibleRight || WORLD_W;
+    const px = Math.round(visR - pw - 10), py = WORLD_H - ph - 14;
     this.pipRect = { x: px, y: py, w: pw, h: ph };
     // Alternate between Dedicated Project World and 166-Scene Multi-Angle Micro-Scene every 8s!
     const showMicro = !featured.mission || featured.mission === 'hq' || (Math.floor(this.time / 8) % 2 === 1);
     const micro = this.currentMicroScene || pickMicroScene(featured.phase || 'thinking', 0, featured.microSceneHint || featured.title);
 
     ctx.save();
-    ctx.fillStyle = 'rgba(0,0,0,0.68)';
-    ctx.fillRect(px + 2, py + 2, pw, ph);
-    ctx.beginPath(); ctx.rect(px, py, pw, ph); ctx.clip();
-    ctx.translate(px, py);
-    if (showMicro) {
-      ctx.scale(pw / 146, ph / 90);
-      renderMicroSceneStage(ctx, 146, 90, this.time, micro, featured, this.assets);
-    } else {
-      ctx.scale(pw / WORLD_W, ph / WORLD_H);
-      renderMissionScene(ctx, WORLD_W, WORLD_H, featured.mission, this.time, this.assets, featured, false);
-    }
+    drawHudPlaque(ctx, px, py, pw, ph, { corner: 4, accent: '#e5bc72' });
+    ctx.translate(px + 3, py + 3);
+    const sceneW = pw - 6, sceneH = ph - 17;
+    ctx.beginPath(); ctx.rect(0, 0, sceneW, sceneH); ctx.clip();
+    ctx.scale(sceneW / 448, sceneH / 272);
+    if (showMicro) renderMicroSceneStage(ctx, 448, 272, this.time, micro, featured, this.assets, { hideBadge: true });
+    else renderMissionScene(ctx, 448, 272, featured.mission, this.time, this.assets, featured, false);
     ctx.restore();
 
     const meta = MISSION_META[featured.mission] || MISSION_META.vfx_roto;
-    ctx.save();
-    ctx.strokeStyle = showMicro ? '#FACC15' : '#76B900'; ctx.lineWidth = 1.2;
-    ctx.strokeRect(px + 0.5, py + 0.5, pw - 1, ph - 1);
-    ctx.fillStyle = 'rgba(6, 10, 12, 0.9)';
-    ctx.fillRect(px + 1, py + 1, pw - 2, 11);
-    if (Math.floor(this.time * 2.5) % 2 === 0) {
-      ctx.fillStyle = '#EF4444'; ctx.fillRect(px + 4, py + 4, 3, 3);
-    }
-    ctx.fillStyle = showMicro ? '#FEF08A' : '#BEF264';
-    ctx.font = 'bold 5.5px "Pretendard", sans-serif';
-    const pipLabel = showMicro ? `${micro.icon} ${micro.title}`.slice(0, 15) : `${meta.icon} ${meta.label}`;
-    ctx.fillText(pipLabel, px + 10, py + 9);
-    ctx.restore();
+    const pipLabel = showMicro ? micro.icon + ' ' + micro.title : meta.icon + ' ' + meta.label;
+    drawHudChip(ctx, px, py + ph - 12, pw, 12, pipLabel, {
+      corner: 3, accent: '#e5bc72', color: '#fef3c7', font: '700 5.5px Pretendard, sans-serif'
+    });
   }
 
   drawGpuPcbFloor(ctx) {
     const { pcbTile, loungeTile } = this.steamArt;
-    // Spacious Left/Center GPU Foundry PCB Floor (cols 1..25, rows 2..23)
+    // P1 + H4: Thick slate-tile studio floor with recessed machined steel cable channels (ZERO 1px wireframe grid!)
     for (let y = 2 * TILE; y < (ROWS - 1) * TILE; y += 32) {
       for (let x = TILE; x < 25 * TILE; x += 32) ctx.drawImage(pcbTile, x, y);
     }
     const over = this.weather === 'collapse' || this.weather === 'storm' || this.maxContextPct >= 75;
     ctx.save();
-    ctx.strokeStyle = over ? 'rgba(245, 158, 11, 0.36)' : 'rgba(118, 185, 0, 0.34)';
-    ctx.lineWidth = 1;
-    // Glowing horizontal GPU data highways across the HUGE Central Plaza!
-    const busYs = [10 * TILE + 4, 11 * TILE + 2, 12 * TILE + 4, 13 * TILE + 6];
-    for (const y of busYs) { ctx.beginPath(); ctx.moveTo(TILE + 4, y + 0.5); ctx.lineTo(25 * TILE + 12, y + 0.5); ctx.stroke(); }
-    const busXs = [4.5 * TILE, 9.5 * TILE, 15.5 * TILE, 20.5 * TILE];
-    for (const x of busXs) { ctx.beginPath(); ctx.moveTo(x + 0.5, 2.5 * TILE); ctx.lineTo(x + 0.5, (ROWS - 1.5) * TILE); ctx.stroke(); }
-    ctx.fillStyle = '#EAB308';
-    for (const x of busXs) { for (const y of [10 * TILE + 4, 13 * TILE + 6]) ctx.fillRect(Math.round(x - 1), Math.round(y - 1), 3, 3); }
-    const pulseSpeed = 62 + this.busyLoad * 120 + (over ? 55 : 0);
-    for (let i = 0; i < busYs.length; i++) {
-      const y = busYs[i];
-      const px = TILE + ((this.time * pulseSpeed + i * 97) % (24 * TILE));
-      ctx.fillStyle = over ? '#FBBF24' : '#A3E635';
-      ctx.fillRect(Math.round(px), y, 10, 2);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(Math.round(px + 8), y, 2, 2);
+    // Recessed heavy steel floor cable tray running cleanly along Central Core Corridor (row 10.5..12.2)
+    const trayY = 10.7 * TILE, trayH = 22;
+    ctx.fillStyle = '#0e1522';
+    ctx.fillRect(TILE + 14, trayY, 22.2 * TILE, trayH);
+    ctx.fillStyle = '#243146';
+    ctx.fillRect(TILE + 14, trayY, 22.2 * TILE, 2);
+    ctx.fillRect(TILE + 14, trayY + trayH - 2, 22.2 * TILE, 2);
+    // Machined floor grate slats along the cable trench
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.14)';
+    for (let gx = TILE + 20; gx < 23.2 * TILE; gx += 10) {
+      ctx.fillRect(gx, trayY + 3, 4, trayH - 6);
+    }
+    // Live telemetry data packets flowing through the cable trench (driven by busyLoad!)
+    const activePulseCount = this.busyLoad > 0 ? Math.min(6, 2 + Math.ceil(this.busyLoad * 4)) : 1;
+    const pulseSpeed = 48 + this.busyLoad * 110 + (over ? 45 : 0);
+    for (let i = 0; i < activePulseCount; i++) {
+      const py = trayY + 5 + (i % 3) * 5;
+      const px = TILE + 18 + ((this.time * pulseSpeed + i * 74) % (21.5 * TILE));
+      ctx.fillStyle = over ? '#F87171' : (i % 2 === 0 ? '#E9BC70' : '#38BDF8');
+      ctx.fillRect(Math.round(px), Math.round(py), 11, 2);
+      ctx.fillStyle = '#FFFBEB';
+      ctx.fillRect(Math.round(px + 9), Math.round(py), 2, 2);
     }
     ctx.restore();
 
-    // Giant Dual Cooling Fans flanking the Central Blackwell Plaza!
+    // Room lighting pass moved to drawLighting() (AFTER rugs & furniture!) so active vs idle contrast pops dramatically!
+    // Warm overhead architectural lighting wash (+25% brighter HQ studio atmosphere!)
+    ctx.save();
+    const warmWash = ctx.createRadialGradient(13 * TILE, 11 * TILE, 24, 13 * TILE, 11 * TILE, 230);
+    warmWash.addColorStop(0, 'rgba(245, 208, 135, 0.16)');
+    warmWash.addColorStop(0.55, 'rgba(56, 189, 248, 0.06)');
+    warmWash.addColorStop(1, 'rgba(30, 41, 59, 0.03)');
+    ctx.fillStyle = warmWash;
+    ctx.fillRect(TILE, 2 * TILE, 24 * TILE, (ROWS - 3) * TILE);
+    ctx.restore();
+
+    // Giant Dual Cooling Fans flanking the Central Core Plaza!
     this.drawCoolingFan(ctx, 2.2 * TILE, 11.5 * TILE, 16);
     this.drawCoolingFan(ctx, 23.2 * TILE, 11.5 * TILE, 16);
 
-    // Wide Illuminated Doorways between Foundry & East Wing (col 25)
+    // Wide Illuminated Doorways between Foundry & East Wing (col 25) — machined bevel threshold!
     for (const r of [8, 9, 10, 11, 12, 17, 18, 19]) {
-      ctx.fillStyle = '#182A22'; ctx.fillRect(25 * TILE, r * TILE, TILE, TILE);
-      ctx.fillStyle = over ? '#F59E0B' : '#76B900';
-      ctx.fillRect(25 * TILE, r * TILE, 1, TILE); ctx.fillRect(26 * TILE - 1, r * TILE, 1, TILE);
+      ctx.fillStyle = '#242e3d'; ctx.fillRect(25 * TILE, r * TILE, TILE, TILE);
+      ctx.fillStyle = '#334155'; ctx.fillRect(25 * TILE + 2, r * TILE, TILE - 4, TILE);
     }
 
-    // East Wing Upper: Spacious Lounge & Arcade Hall (cols 26..39, rows 2..13)
+    // East Wing Upper: Warm Bright Lounge & Arcade Hall (cols 26..39, rows 2..13)
     for (let y = 2 * TILE; y < 13 * TILE; y += 32) {
       for (let x = 26 * TILE; x < (COLS - 1) * TILE; x += 32) ctx.drawImage(loungeTile, x, y);
     }
+    ctx.fillStyle = 'rgba(253, 224, 160, 0.10)';
+    ctx.fillRect(26 * TILE, 2 * TILE, 13 * TILE, 11 * TILE);
     // Checkered Cafe Bar corner in East Lounge
     for (let r = 8; r <= 12; r++) {
       for (let c = 34; c <= 38; c++) {
-        ctx.fillStyle = (c + r) % 2 === 0 ? '#27313C' : '#131920';
+        ctx.fillStyle = (c + r) % 2 === 0 ? '#364152' : '#1f2937';
         ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
       }
     }
 
-    // East Wing Bottom-Left: 🚻 RESTROOM SUITE (cols 26..33, rows 14..23) — Crisp Blue-White Tile Floor!
+    // East Wing Bottom-Left: 🚻 RESTROOM SUITE (cols 26..33, rows 14..23) — Bright Clean Spa Tile Floor!
     for (let r = 14; r < ROWS - 1; r++) {
       for (let c = 26; c < 33; c++) {
-        ctx.fillStyle = (c + r) % 2 === 0 ? '#182B3A' : '#132330';
+        ctx.fillStyle = (c + r) % 2 === 0 ? '#284359' : '#20374a';
         ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
       }
     }
 
-    // East Wing Bottom-Right: 🚬 OUTDOOR SMOKING TERRACE (cols 34..39, rows 14..23) — Dark Wood Deck + Warm Lamp!
+    // East Wing Bottom-Right: 🚬 OUTDOOR SMOKING TERRACE (cols 34..39, rows 14..23) — Warm Teak Wood Deck!
     for (let r = 14; r < ROWS - 1; r++) {
-      ctx.fillStyle = r % 2 === 0 ? '#261B14' : '#1E150F';
+      ctx.fillStyle = r % 2 === 0 ? '#3f2d21' : '#33241a';
       ctx.fillRect(34 * TILE, r * TILE, 5 * TILE, TILE);
-      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
       ctx.fillRect(34 * TILE, r * TILE + TILE - 1, 5 * TILE, 1);
     }
     // Warm outdoor streetlamp glow over Smoking Terrace
-    const sGlow = ctx.createRadialGradient(36.5 * TILE, 18 * TILE, 4, 36.5 * TILE, 18 * TILE, 56);
-    sGlow.addColorStop(0, 'rgba(251, 191, 36, 0.22)');
+    const sGlow = ctx.createRadialGradient(36.5 * TILE, 18 * TILE, 4, 36.5 * TILE, 18 * TILE, 64);
+    sGlow.addColorStop(0, 'rgba(253, 224, 138, 0.36)');
     sGlow.addColorStop(1, 'rgba(251, 191, 36, 0)');
     ctx.fillStyle = sGlow;
     ctx.fillRect(33 * TILE, 14 * TILE, 6 * TILE, 9 * TILE);
 
-    // Spacious Color-Coded Zone Rugs!
-    this.drawStudioRug(ctx, 2.2 * TILE, 2.6 * TILE, 9.8 * TILE, 4.4 * TILE, '#4F9EFF', '#0F224A');   // GEMINI · GPT
-    this.drawStudioRug(ctx, 13.2 * TILE, 2.6 * TILE, 10.6 * TILE, 4.4 * TILE, '#10B981', '#052E22'); // CODEX · HERMES
-    this.drawStudioRug(ctx, 2.2 * TILE, 16.4 * TILE, 21.6 * TILE, 4.8 * TILE, '#E07850', '#3E1A0E'); // CLAUDE
-    this.drawStudioRug(ctx, 29.2 * TILE, 4.2 * TILE, 5.4 * TILE, 6.2 * TILE, '#76B900', '#162A12');  // LOUNGE
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    // Spacious Color-Coded Zone Rugs (warm antique brass for Lounge, zero neon green!)
+    this.drawStudioRug(ctx, 2.2 * TILE, 2.6 * TILE, 9.8 * TILE, 4.4 * TILE, '#4F9EFF', '#163166');   // GEMINI · GPT
+    this.drawStudioRug(ctx, 13.2 * TILE, 2.6 * TILE, 10.6 * TILE, 4.4 * TILE, '#10B981', '#0e4736'); // CODEX · HERMES
+    this.drawStudioRug(ctx, 2.2 * TILE, 16.4 * TILE, 21.6 * TILE, 4.8 * TILE, '#E07850', '#542718'); // CLAUDE
+    this.drawStudioRug(ctx, 29.2 * TILE, 4.2 * TILE, 5.4 * TILE, 6.2 * TILE, '#D4A853', '#382c1a');  // LOUNGE
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
     ctx.fillRect(TILE, 2 * TILE, WORLD_W - TILE * 2, 4);
   }
 
   drawCoolingFan(ctx, cx, cy, r) {
+    // Sculpted recessed brushed-steel industrial floor fan (ZERO flat red debug ring!)
     const over = this.weather === 'collapse' || this.weather === 'storm' || this.maxContextPct >= 75;
     ctx.save();
-    ctx.fillStyle = '#070B09';
+    // Square machined mounting plate with 4 corner bolts
+    const pad = r + 2;
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(cx - pad, cy - pad, pad * 2, pad * 2);
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(cx - pad, cy - pad, pad * 2, 1.5);
+    ctx.fillStyle = '#090d16';
+    ctx.fillRect(cx - pad, cy + pad - 1.5, pad * 2, 1.5);
+    for (const [bx, by] of [[-pad + 2, -pad + 2], [pad - 4, -pad + 2], [-pad + 2, pad - 4], [pad - 4, pad - 4]]) {
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(cx + bx, cy + by, 2, 2);
+    }
+    // Deep recessed turbine pit + bevelled brushed-steel shroud ring
+    ctx.fillStyle = '#080d17';
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = over ? '#EF4444' : this.busyLoad > 0 ? '#76B900' : '#334155';
-    ctx.lineWidth = 1.4; ctx.stroke();
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 2; ctx.stroke();
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(cx, cy, r - 1.8, 0, Math.PI * 2); ctx.stroke();
+    // Subtle internal thermal ambient glow (never a flat red stroke!)
+    if (over || this.busyLoad > 0) {
+      const glow = ctx.createRadialGradient(cx, cy, 1, cx, cy, r - 2);
+      glow.addColorStop(0, over ? 'rgba(249, 115, 22, 0.36)' : 'rgba(212, 168, 83, 0.24)');
+      glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(cx, cy, r - 2, 0, Math.PI * 2); ctx.fill();
+    }
+    // Spinning turbine blades
+    ctx.save();
     ctx.translate(cx, cy); ctx.rotate(this.fanAngle);
     for (let i = 0; i < 6; i++) {
       ctx.rotate(Math.PI / 3);
-      ctx.fillStyle = '#25332C'; ctx.fillRect(-1.5, -r + 2, 3.5, r - 3);
-      ctx.fillStyle = '#475E52'; ctx.fillRect(-0.5, -r + 2, 1.5, r - 4);
+      ctx.fillStyle = '#334155'; ctx.fillRect(-1.8, -r + 2.5, 3.8, r - 3.5);
+      ctx.fillStyle = '#94a3b8'; ctx.fillRect(-0.6, -r + 2.5, 1.3, r - 4.5);
     }
-    ctx.fillStyle = '#0F172A'; ctx.beginPath(); ctx.arc(0, 0, 3.8, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = over ? '#FBBF24' : '#76B900'; ctx.fillRect(-1.2, -1.2, 2.4, 2.4);
+    ctx.restore();
+    // Protective cross-grille & central hub cap
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.28)';
+    ctx.fillRect(cx - r + 2, cy - 0.5, (r - 2) * 2, 1);
+    ctx.fillRect(cx - 0.5, cy - r + 2, 1, (r - 2) * 2);
+    ctx.fillStyle = '#1e293b'; ctx.beginPath(); ctx.arc(cx, cy, 4.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = over ? '#fb923c' : '#fde68a'; ctx.fillRect(cx - 1.2, cy - 1.2, 2.4, 2.4);
     ctx.restore();
   }
 
   drawStudioRug(ctx, x, y, w, h, accent, dark) {
+    // H4: Soft woven layered pixel carpet (ZERO 1px box outline!)
     ctx.save();
-    ctx.fillStyle = dark; ctx.globalAlpha = 0.5; ctx.fillRect(x, y, w, h);
-    ctx.globalAlpha = 0.82; ctx.strokeStyle = accent; ctx.lineWidth = 1;
-    ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    ctx.fillRect(x + 2, y + 3, w, h);
+    ctx.fillStyle = dark;
+    ctx.globalAlpha = 0.78;
+    ctx.fillRect(x, y, w, h);
     ctx.fillStyle = accent;
-    ctx.fillRect(x, y, 5, 2); ctx.fillRect(x, y, 2, 5);
-    ctx.fillRect(x + w - 5, y, 5, 2); ctx.fillRect(x + w - 2, y, 2, 5);
-    ctx.fillRect(x, y + h - 2, 5, 2); ctx.fillRect(x, y + h - 5, 2, 5);
-    ctx.fillRect(x + w - 5, y + h - 2, 5, 2); ctx.fillRect(x + w - 2, y + h - 5, 2, 5);
+    ctx.globalAlpha = 0.22;
+    ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+    ctx.fillStyle = dark;
+    ctx.globalAlpha = 0.65;
+    ctx.fillRect(x + 6, y + 6, w - 12, h - 12);
+    // Warm subtle woven carpet sheen
+    ctx.fillStyle = 'rgba(254, 243, 199, 0.08)';
+    ctx.fillRect(x + 6, y + 6, w - 12, 2);
     ctx.restore();
   }
 
@@ -1936,34 +2014,59 @@ export class PixelOfficeEngine {
       ctx.fillStyle = '#475569'; ctx.fillRect(2, y, 11, 1);
     }
 
-    ctx.fillStyle = '#16201D';
+    ctx.fillStyle = '#1b2434';
     ctx.fillRect(TILE, 5, WORLD_W - TILE * 2, 27);
-    ctx.fillStyle = over ? '#EF4444' : this.weather === 'flood' ? '#38BDF8' : '#76B900';
+    ctx.fillStyle = over ? '#EF4444' : this.weather === 'flood' ? '#38BDF8' : '#D4A853';
     ctx.fillRect(TILE, 5, WORLD_W - TILE * 2, 2);
-    ctx.fillStyle = '#2B3E36';
+    ctx.fillStyle = '#334155';
     ctx.fillRect(TILE, 30, WORLD_W - TILE * 2, 2);
 
-    // Wide Panoramic Top Window spanning the expanded Foundry!
+    // Wide Panoramic Top Window with layered sky gradient, pixel city skyline, mullions & glass sheen!
     const winX = 4.5 * TILE, winY = 8, winW = 16.5 * TILE, winH = 21;
+    drawHudPlaque(ctx, winX - 3, winY - 3, winW + 6, winH + 6, { corner: 5, shadow: false });
     ctx.save();
     ctx.beginPath(); ctx.rect(winX, winY, winW, winH); ctx.clip();
     const isStormy = this.weather === 'storm' || this.weather === 'collapse' || this.weather === 'rain';
     const isSunny = this.weather === 'sunny' || this.weather === 'rebuilding';
-    ctx.fillStyle = isStormy ? '#111827' : isSunny ? '#38BDF8' : (this.isNightTime() ? '#070E24' : '#38BDF8');
+    const skyG = ctx.createLinearGradient(0, winY, 0, winY + winH);
+    if (isStormy) {
+      skyG.addColorStop(0, '#0f172a'); skyG.addColorStop(1, '#334155');
+    } else if (isSunny) {
+      skyG.addColorStop(0, '#0284c7'); skyG.addColorStop(0.58, '#38bdf8'); skyG.addColorStop(1, '#fde68a');
+    } else {
+      skyG.addColorStop(0, '#060c1f'); skyG.addColorStop(0.65, '#172554'); skyG.addColorStop(1, '#312e81');
+    }
+    ctx.fillStyle = skyG;
     ctx.fillRect(winX, winY, winW, winH);
     if (isSunny) {
-      ctx.fillStyle = '#FEF08A'; ctx.fillRect(winX + 18, winY + 2, 5, 5);
-      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.fillStyle = '#FEF08A'; ctx.fillRect(winX + 20, winY + 2, 6, 6);
+      ctx.fillStyle = 'rgba(255,255,255,0.88)';
       const cd = Math.floor((this.time * 4) % winW);
-      ctx.fillRect(winX + ((10 + cd) % winW), winY + 5, 14, 3);
-      ctx.fillRect(winX + ((70 + cd) % winW), winY + 3, 18, 3);
+      ctx.fillRect(winX + ((12 + cd) % winW), winY + 4, 18, 3);
+      ctx.fillRect(winX + ((15 + cd) % winW), winY + 2, 10, 2);
+      ctx.fillRect(winX + ((96 + cd) % winW), winY + 5, 22, 3);
+      ctx.fillRect(winX + ((180 + cd) % winW), winY + 3, 16, 3);
     } else if (isStormy) {
-      ctx.fillStyle = '#334155'; ctx.fillRect(winX, winY, winW, 7);
+      ctx.fillStyle = '#1e293b'; ctx.fillRect(winX, winY, winW, 8);
     } else {
       ctx.fillStyle = '#FEF08A'; ctx.fillRect(winX + 18, winY + 3, 4, 4);
-      for (let i = 0; i < 12; i++) {
+      for (let i = 0; i < 16; i++) {
         ctx.fillStyle = 'rgba(255,255,255,0.75)';
-        ctx.fillRect(winX + 8 + i * 12, winY + 2 + (i % 3) * 4, 1, 1);
+        ctx.fillRect(winX + 8 + i * 16, winY + 2 + (i % 3) * 3, 1, 1);
+      }
+    }
+    // Distant Silicon Valley / Metropolis Pixel Skyline Silhouettes
+    const towers = [
+      [6, 11, 10], [18, 8, 8], [32, 13, 12], [50, 9, 9], [68, 12, 11],
+      [92, 10, 14], [116, 14, 10], [138, 8, 9], [162, 12, 12], [188, 10, 10], [212, 13, 11], [234, 9, 10]
+    ];
+    for (const [bx, bh, bw] of towers) {
+      ctx.fillStyle = isSunny ? 'rgba(30, 58, 95, 0.65)' : '#0f172a';
+      ctx.fillRect(winX + bx, winY + 15 - bh, bw, bh);
+      ctx.fillStyle = isSunny ? 'rgba(224, 242, 254, 0.35)' : 'rgba(253, 224, 71, 0.55)';
+      for (let wy = winY + 15 - bh + 2; wy < winY + 14; wy += 3) {
+        ctx.fillRect(winX + bx + 2, wy, 2, 1.5);
+        if (bw >= 10) ctx.fillRect(winX + bx + 6, wy, 2, 1.5);
       }
     }
     const rx = winX + winW - 22, ry = winY + this.extRocketY - 8;
@@ -1972,27 +2075,42 @@ export class PixelOfficeEngine {
     if (this.extRocketLaunching) { ctx.fillStyle = '#FACC15'; ctx.fillRect(rx, ry + 8, 4, 5 + Math.sin(this.time * 30) * 2); }
     ctx.fillStyle = '#1E293B'; ctx.fillRect(winX, winY + 15, winW, 6);
     const tx = winX + ((this.extTeslaX) % (winW + 40)) - 20;
-    ctx.fillStyle = 'rgba(190, 242, 100, 0.38)'; ctx.fillRect(tx + 12, winY + 15, 16, 4);
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.32)'; ctx.fillRect(tx + 12, winY + 15, 16, 4);
     ctx.fillStyle = '#CBD5E1'; ctx.fillRect(tx, winY + 14, 12, 4);
     ctx.fillStyle = '#EF4444'; ctx.fillRect(tx, winY + 15, 2, 1);
     ctx.fillStyle = '#FFFFFF'; ctx.fillRect(tx + 10, winY + 15, 2, 1);
+    // Architectural Steel Window Mullions + Subtle Diagonal Glass Reflection Sheen
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.10)';
+    for (let sx = winX + 14; sx < winX + winW; sx += 66) {
+      ctx.beginPath();
+      ctx.moveTo(sx, winY); ctx.lineTo(sx + 10, winY); ctx.lineTo(sx - 4, winY + winH); ctx.lineTo(sx - 14, winY + winH);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.fillStyle = '#1e293b';
+    for (let mx = winX + 52; mx < winX + winW - 12; mx += 52) {
+      ctx.fillRect(mx, winY, 2.5, winH);
+      ctx.fillStyle = 'rgba(232, 196, 122, 0.35)';
+      ctx.fillRect(mx + 2.5, winY, 1, winH);
+      ctx.fillStyle = '#1e293b';
+    }
     ctx.restore();
-    ctx.strokeStyle = '#334155'; ctx.strokeRect(winX + 0.5, winY + 0.5, winW - 1, winH - 1);
 
     ctx.fillStyle = '#090E0C';
     ctx.fillRect(29.5 * TILE, 9, 5.4 * TILE, 18);
-    ctx.strokeStyle = '#76B900'; ctx.strokeRect(29.5 * TILE + 0.5, 9.5, 5.4 * TILE - 1, 17);
-    ctx.fillStyle = '#76B900'; ctx.font = 'bold 6px "Press Start 2P", monospace';
-    ctx.fillText('CAFE BAR', 30.2 * TILE, 21);
+    // Sculpted 3D 9-Slice Antique-Brass CAFE BAR Marquee (ZERO neon green!)
+    drawHudPlaque(ctx, 29.4 * TILE, 8, 5.6 * TILE, 19, { corner: 4 });
+    ctx.fillStyle = '#fde68a'; ctx.font = '800 6.5px "JetBrains Mono", "Pretendard", sans-serif';
+    ctx.fillText('☕ CAFE BAR', 30.0 * TILE, 20.5);
 
-    // Main Vertical Partition Wall (col 25) with 2 Wide Doorways!
-    ctx.fillStyle = '#0A100D';
+    // Main Vertical Partition Wall (col 25) with 2 Wide Doorways — solid panelled obsidian wall (ZERO 1px vertical line!)
+    ctx.fillStyle = '#161e2e';
     ctx.fillRect(25 * TILE, 0, TILE, 8 * TILE);
     ctx.fillRect(25 * TILE, 13 * TILE, TILE, 4 * TILE);
     ctx.fillRect(25 * TILE, 20 * TILE, TILE, 4 * TILE);
-    ctx.fillStyle = over ? '#EF4444' : '#76B900';
-    ctx.fillRect(25 * TILE + 7, 1 * TILE, 2, 6.5 * TILE);
-    ctx.fillRect(25 * TILE + 7, 13.5 * TILE, 2, 3 * TILE);
+    ctx.fillStyle = '#283449';
+    ctx.fillRect(25 * TILE + 2, 0, TILE - 4, 8 * TILE);
+    ctx.fillRect(25 * TILE + 2, 13 * TILE, TILE - 4, 4 * TILE);
+    ctx.fillRect(25 * TILE + 2, 20 * TILE, TILE - 4, 4 * TILE);
 
     // Horizontal East Wing Wall separating Lounge from Restroom & Smoking Terrace (row 13)!
     ctx.fillStyle = '#121C18';
@@ -2016,35 +2134,45 @@ export class PixelOfficeEngine {
   }
 
   drawZoneLabels(ctx) {
+    // H4: Recessed pill badge with ZERO forbidden left vertical color bar!
+    this._zoneLabelBoxes = [];
     const drawTag = (x, y, text, color) => {
       ctx.save();
       ctx.font = 'bold 6px "Pretendard", "JetBrains Mono", sans-serif';
-      const tw = ctx.measureText(text).width;
-      ctx.fillStyle = 'rgba(6, 10, 8, 0.92)';
-      ctx.fillRect(x - 3, y - 7, tw + 7, 10);
-      ctx.fillStyle = color; ctx.fillRect(x - 3, y - 7, 2, 10);
-      ctx.fillText(text, x + 2, y + 1);
+      const tw = Math.ceil(ctx.measureText(text).width);
+      const bx = Math.round(x - 4), by = Math.round(y - 7.5), bw = tw + 10, bh = 11;
+      drawHudChip(ctx, bx, by, bw, bh, text, { corner: 3, color, font: 'bold 6px Pretendard, sans-serif', shadow: false });
+      this._zoneLabelBoxes.push({ x: bx - 2, y: by - 2, w: bw + 4, h: bh + 4 });
       ctx.restore();
     };
-    drawTag(2.4 * TILE,  2.5 * TILE,  '✦ 1F 지피티 · GEMINI 작업실', '#7DD3FC');
-    drawTag(13.4 * TILE, 2.5 * TILE,  '>_ 2F 코덱스 · 마린 연구실',  '#6EE7B7');
-    drawTag(2.4 * TILE,  16.3 * TILE, '✳ 3F 클로드 스튜디오',        '#F9B896');
-    drawTag(9.2 * TILE,  9.2 * TILE,  '💚 BLACKWELL 중앙 광장',      '#BEF264');
-    drawTag(26.6 * TILE, 2.5 * TILE,  '🛋️ 휴게실 & 아케이드 카페',   '#BEF264');
+    // H6: Unified clean room names (no mixed GPT + GEMINI!)
+    drawTag(2.4 * TILE,  7.75 * TILE, '✦ 1F 제미나이 스튜디오',       '#7DD3FC');
+    drawTag(13.4 * TILE, 7.75 * TILE, '>_ 2F 코덱스 · 마린 연구실',  '#6EE7B7');
+    drawTag(2.4 * TILE,  21.55 * TILE, '✳ 3F 클로드 스튜디오',       '#F9B896');
+    drawTag(9.2 * TILE,  9.2 * TILE,  '⚡ 코어 중앙 광장',            '#E8C47A');
+    drawTag(26.6 * TILE, 2.5 * TILE,  '🛋️ 휴게실 & 아케이드 카페',   '#E8C47A');
     drawTag(26.6 * TILE, 14.5 * TILE, '🚻 화장실 (RESTROOM)',        '#7DD3FC');
     drawTag(34.3 * TILE, 14.5 * TILE, '🚬 야외 흡연장',              '#FDBA74');
   }
 
   drawSubagentTethers(ctx) {
+    // H4: Soft drifting golden light motes between parent & subagent (ZERO dashed wireframe lines!)
     for (const actor of this.actors.values()) {
       if (!actor.data.isSubagent || !actor.data.parentThreadId) continue;
       const parent = this.actors.get(actor.data.parentThreadId);
       if (!parent) continue;
       const theme = BRAND_THEMES[actor.data.provider] || BRAND_THEMES.claude;
       ctx.save();
-      ctx.strokeStyle = theme.primary; ctx.lineWidth = 1.4;
-      ctx.setLineDash([3, 3]); ctx.lineDashOffset = -this.time * 22; ctx.globalAlpha = 0.85;
-      ctx.beginPath(); ctx.moveTo(parent.x + 8, parent.y - 6); ctx.lineTo(actor.x + 8, actor.y - 6); ctx.stroke();
+      const x0 = parent.x + 8, y0 = parent.y - 6;
+      const x1 = actor.x + 8, y1 = actor.y - 6;
+      for (let i = 0; i < 4; i++) {
+        const u = (this.time * 0.45 + i * 0.25) % 1;
+        const mx = x0 + (x1 - x0) * u;
+        const my = y0 + (y1 - y0) * u - Math.sin(u * Math.PI) * 8;
+        ctx.globalAlpha = Math.sin(u * Math.PI) * 0.72;
+        ctx.fillStyle = theme.light || '#fde68a';
+        ctx.fillRect(Math.round(mx - 1), Math.round(my - 1), 2, 2);
+      }
       ctx.restore();
     }
   }
@@ -2055,14 +2183,34 @@ export class PixelOfficeEngine {
     const addSprite = (img, x, y, sortY, extraDraw = null) => {
       list.push({ sortY, draw: (ctx) => { if (img) ctx.drawImage(img, Math.round(x), Math.round(y)); if (extraDraw) extraDraw(ctx); } });
     };
-    const dgxF = Math.floor(this.time * 4) % S.dgxFrames.length;
-    addSprite(S.dgxFrames[dgxF], 2.2 * TILE, 2, 2.4 * TILE);
-    addSprite(S.dgxFrames[(dgxF + 2) % S.dgxFrames.length], 22.0 * TILE, 2, 2.4 * TILE);
-    // Central Blackwell Reactor & Jensen GPU Oven in the HUGE Central Plaza!
-    addSprite(S.reactorFrames[Math.floor(this.time * 6) % S.reactorFrames.length], 11 * TILE, 9.7 * TILE, 11.9 * TILE);
+    // P1 #2: Real Telemetry-Driven DGX Server Racks (LED bar count driven by live busyLoad + maxContextPct!)
+    const ledRows = Math.max(1, Math.min(5, Math.ceil((this.busyLoad * 3) + ((this.maxContextPct || 0) / 35))));
+    const drawRackTelemetry = (rx, ry) => (ctx) => {
+      for (let r = 0; r < 5; r++) {
+        const lit = r < ledRows;
+        const blink = lit && Math.floor(this.time * (4 + r * 1.5) + rx) % 2 === 0;
+        ctx.fillStyle = !lit ? '#1e293b' : (this.maxContextPct >= 75 ? '#ef4444' : blink ? '#fef08a' : '#38bdf8');
+        ctx.fillRect(Math.round(rx + 4), Math.round(ry + 6 + r * 4), 10, 2);
+      }
+    };
+    const dgxF = Math.floor(this.time * (2 + this.busyLoad * 6)) % S.dgxFrames.length;
+    addSprite(S.dgxFrames[dgxF], 2.2 * TILE, 2, 2.4 * TILE, drawRackTelemetry(2.2 * TILE, 2));
+    addSprite(S.dgxFrames[(dgxF + 2) % S.dgxFrames.length], 22.0 * TILE, 2, 2.4 * TILE, drawRackTelemetry(22.0 * TILE, 2));
+    // Central Core Reactor (warm heat shimmer when under heavy load!) & Foundry Oven
+    addSprite(S.reactorFrames[Math.floor(this.time * (4 + this.busyLoad * 6)) % S.reactorFrames.length], 11 * TILE, 9.7 * TILE, 11.9 * TILE, (ctx) => {
+      if (this.busyLoad > 0.35 || this.maxContextPct >= 65) {
+        ctx.save();
+        for (let k = 0; k < 3; k++) {
+          const hy = 9.6 * TILE - ((this.time * 16 + k * 9) % 18);
+          const hx = 11.8 * TILE + k * 8 + Math.sin(this.time * 5 + k) * 2;
+          ctx.fillStyle = 'rgba(253, 224, 138, 0.35)';
+          ctx.fillRect(Math.round(hx), Math.round(hy), 2, 3);
+        }
+        ctx.restore();
+      }
+    });
     addSprite(S.ovenFrames[Math.floor(this.time * 3) % S.ovenFrames.length], 22.2 * TILE, 8.8 * TILE, 10.8 * TILE);
 
-    const monF = Math.floor(this.time * 5) % 4;
     for (const d of DESKS) {
       const occupantId = this.deskAssignments.get(d.id);
       const occupant = occupantId ? this.actors.get(occupantId) : null;
@@ -2078,7 +2226,52 @@ export class PixelOfficeEngine {
         ctx.fillStyle = deskLv >= 5 ? '#FACC15' : theme.primary;
         ctx.globalAlpha = isActive || deskLv >= 3 ? 0.95 : 0.35;
         ctx.fillRect(dx + 7, dy + 20, 34, deskLv >= 3 ? 3 : 2); ctx.globalAlpha = 1;
-        ctx.drawImage(isActive ? monSet.on[monF] : monSet.off, dx + 7, dy - 7);
+        const frame = Math.floor(this.time * 5) % monSet.on.length;
+        const monitor = (isActive && monSet.on[frame]) || monSet.off;
+        ctx.drawImage(monitor, dx + 7, dy - 7);
+        // P1 #3: 6 Task-Type Desk Visualizations (crisp 1-layer pixel props driven by live occupant task!)
+        if (isActive && occupant) {
+          const od = occupant.data;
+          const m = od.mission || '';
+          const ph = od.phase || 'coding';
+          const act = od.activity?.action || '';
+          const bob = Math.round(Math.sin(this.time * 4.5 + dx) * 1.5);
+          if (m === 'skill_3d' || m === 'four_dgs') {
+            // 1) 3D / Render: floating rotating holographic prism above desk
+            const rx = dx + 24, ry = dy - 14 + bob;
+            ctx.fillStyle = '#38BDF8'; ctx.fillRect(rx - 3, ry - 2, 6, 4);
+            ctx.fillStyle = '#E0F2FE'; ctx.fillRect(rx - 1, ry - 4, 2, 8);
+          } else if (ph === 'ship_deploy' || m === 'github') {
+            // 2) Ship / Deploy: mini launch rocket + green CI ticks
+            ctx.fillStyle = '#F8FAFC'; ctx.fillRect(dx + 38, dy + 4 + bob, 4, 7);
+            ctx.fillStyle = '#EF4444'; ctx.fillRect(dx + 39, dy + 2 + bob, 2, 2);
+            ctx.fillStyle = '#4ADE80'; ctx.fillRect(dx + 10, dy - 4, 4, 2); ctx.fillRect(dx + 16, dy - 4, 4, 2);
+          } else if (ph === 'debug_combat' || od.state === 'error') {
+            // 3) Debug / Test: pass/fail signal lamp + warning pulse
+            ctx.fillStyle = '#1E293B'; ctx.fillRect(dx + 38, dy + 4, 6, 10);
+            ctx.fillStyle = Math.floor(this.time * 6) % 2 === 0 ? '#EF4444' : '#F59E0B';
+            ctx.fillRect(dx + 40, dy + 6, 2, 2);
+            ctx.fillStyle = '#4ADE80'; ctx.fillRect(dx + 40, dy + 10, 2, 2);
+          } else if (m === 'audio_studio' || m === 'vfx_roto' || m === 'tone_grading') {
+            // 4) Audio / VFX: live bouncing 5-bar EQ / RGB color scope
+            const cols = ['#EF4444', '#F59E0B', '#4ADE80', '#38BDF8', '#A78BFA'];
+            for (let b = 0; b < 5; b++) {
+              const bh = 2 + Math.round((Math.sin(this.time * 9 + b * 1.4) * 0.5 + 0.5) * 6);
+              ctx.fillStyle = cols[b];
+              ctx.fillRect(dx + 37 + b * 2, dy + 12 - bh, 1.5, bh);
+            }
+          } else if (ph === 'search' || ph === 'thinking' || act === 'search') {
+            // 5) Review / Research: golden blueprint scroll + scanning cursor
+            ctx.fillStyle = '#FEF3C7'; ctx.fillRect(dx + 3, dy + 10, 10, 6);
+            ctx.fillStyle = '#38BDF8';
+            ctx.fillRect(dx + 4 + Math.floor((this.time * 8) % 7), dy + 11, 2, 4);
+          } else {
+            // 6) Coding: animated scrolling syntax bars + glowing mechanical keyboard
+            ctx.fillStyle = '#0F172A'; ctx.fillRect(dx + 14, dy + 12, 16, 4);
+            ctx.fillStyle = theme.light;
+            ctx.fillRect(dx + 15 + (Math.floor(this.time * 12) % 10), dy + 13, 3, 1.5);
+          }
+        }
         // Visual Desk Upgrade Perks Lv.2 .. Lv.5!
         if (deskLv >= 2) {
           // Lv.2: Golden completion trophy star on desk corner
@@ -2118,36 +2311,53 @@ export class PixelOfficeEngine {
     addSprite(S.arcadeFrames[Math.floor(this.time * 4) % S.arcadeFrames.length], 27.6 * TILE, 7.6 * TILE, 9.8 * TILE);
     addSprite(F.SMALL_TABLE_FRONT, 36 * TILE, 9 * TILE, 11 * TILE, (ctx) => ctx.drawImage(S.espresso, 36 * TILE + 6, 9 * TILE - 8));
 
-    // 🚻 Restroom Stalls + Sinks (cols 27..32, row 15..16)
+    // 🚻 Detailed Restroom Stalls (wood-trimmed doors, brass latches, tiled washbasins, glowing vanity mirror, potted fern!)
     list.push({
       sortY: 16 * TILE,
       draw: (ctx) => {
         for (let i = 0; i < 3; i++) {
           const sx = (27 + i * 2) * TILE;
           const sy = 15 * TILE;
-          ctx.fillStyle = '#334155'; ctx.fillRect(sx, sy, 22, 24);
-          ctx.fillStyle = '#475569'; ctx.fillRect(sx + 2, sy + 2, 18, 20);
+          ctx.fillStyle = '#1e293b'; ctx.fillRect(sx, sy, 24, 26);
+          ctx.fillStyle = '#5c4636'; ctx.fillRect(sx + 2, sy + 2, 20, 22);
+          ctx.fillStyle = '#735844'; ctx.fillRect(sx + 4, sy + 4, 16, 10);
+          ctx.fillStyle = '#4a372a'; ctx.fillRect(sx + 4, sy + 15, 16, 7);
+          ctx.fillStyle = '#d4a853'; ctx.fillRect(sx + 17, sy + 13, 3, 2);
           const occ = [...this.actors.values()].some((a) => a.loungeSpot?.tag === 'restroom');
-          ctx.fillStyle = (occ && i === 0) ? '#EF4444' : '#4ADE80';
-          ctx.fillRect(sx + 15, sy + 11, 3, 3);
+          ctx.fillStyle = (occ && i === 0) ? '#EF4444' : '#38BDF8';
+          ctx.fillRect(sx + 17, sy + 9, 3, 3);
         }
-        // Restroom Washbasin + Glowing Mirror on right wall
-        ctx.fillStyle = '#93C5FD'; ctx.fillRect(32 * TILE + 2, 19 * TILE, 10, 22);
-        ctx.fillStyle = '#E2E8F0'; ctx.fillRect(32 * TILE + 4, 19 * TILE + 4, 6, 14);
+        ctx.fillStyle = '#334155'; ctx.fillRect(31.8 * TILE, 18.6 * TILE, 14, 32);
+        ctx.fillStyle = '#93C5FD'; ctx.fillRect(32.3 * TILE, 18.9 * TILE, 6, 26);
+        ctx.fillStyle = '#E0F2FE'; ctx.fillRect(32.4 * TILE, 19.3 * TILE, 2, 10);
+        ctx.fillStyle = '#E2E8F0'; ctx.fillRect(31.9 * TILE, 19.3 * TILE, 6, 8);
+        ctx.fillStyle = '#E2E8F0'; ctx.fillRect(31.9 * TILE, 20.5 * TILE, 6, 8);
+        ctx.fillStyle = '#FACC15'; ctx.fillRect(32.5 * TILE, 18.4 * TILE, 4, 2);
+        ctx.fillStyle = '#92400E'; ctx.fillRect(26.5 * TILE, 21.4 * TILE, 8, 6);
+        ctx.fillStyle = '#22C55E'; ctx.fillRect(26.3 * TILE, 20.8 * TILE, 10, 6);
       }
     });
 
-    // 🚬 Smoking Terrace Standing Ashtray + Outdoor Bench + Glowing Streetlamp (cols 34..38, rows 15..22)
+    // 🚬 Warm Outdoor Smoking Terrace: Hanging Edison String Lights, Teak Bench, Café Table & Ashtray!
     list.push({
       sortY: 19 * TILE,
       draw: (ctx) => {
-        // Outdoor wooden bench
-        ctx.fillStyle = '#78350F'; ctx.fillRect(34.8 * TILE, 16.5 * TILE, 26, 9);
-        ctx.fillStyle = '#92400E'; ctx.fillRect(34.8 * TILE, 16.5 * TILE, 26, 3);
-        // Standing stainless ashtray pillar with glowing orange ember!
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.4)'; ctx.lineWidth = 0.8;
+        ctx.beginPath(); ctx.moveTo(34.2 * TILE, 15.2 * TILE); ctx.quadraticCurveTo(36.5 * TILE, 16.0 * TILE, 38.8 * TILE, 15.2 * TILE); ctx.stroke();
+        for (const lx of [34.9, 36.0, 37.1, 38.2]) {
+          ctx.fillStyle = '#FEF08A'; ctx.fillRect(lx * TILE, 15.5 * TILE, 3, 3);
+          ctx.fillStyle = 'rgba(253, 224, 71, 0.22)'; ctx.fillRect(lx * TILE - 2, 15.5 * TILE - 2, 7, 7);
+        }
+        ctx.fillStyle = '#78350F'; ctx.fillRect(34.6 * TILE, 16.4 * TILE, 30, 11);
+        ctx.fillStyle = '#B45309'; ctx.fillRect(34.6 * TILE, 16.4 * TILE, 30, 3);
+        ctx.fillStyle = '#92400E'; ctx.fillRect(34.6 * TILE, 16.9 * TILE, 30, 2);
+        ctx.fillStyle = '#1E293B'; ctx.fillRect(34.7 * TILE, 17.1 * TILE, 2, 5); ctx.fillRect(36.2 * TILE, 17.1 * TILE, 2, 5);
+        ctx.fillStyle = '#475569'; ctx.fillRect(34.8 * TILE, 19.2 * TILE, 14, 12);
+        ctx.fillStyle = '#94A3B8'; ctx.fillRect(34.9 * TILE, 19.3 * TILE, 12, 9);
+        ctx.fillStyle = '#FEF3C7'; ctx.fillRect(35.3 * TILE, 19.5 * TILE, 4, 4);
         const ax = 37.5 * TILE, ay = 18.8 * TILE;
-        ctx.fillStyle = '#64748B'; ctx.fillRect(ax, ay, 8, 16);
-        ctx.fillStyle = '#94A3B8'; ctx.fillRect(ax - 1, ay, 10, 3);
+        ctx.fillStyle = '#475569'; ctx.fillRect(ax, ay, 8, 16);
+        ctx.fillStyle = '#CBD5E1'; ctx.fillRect(ax - 1, ay, 10, 3);
         ctx.fillStyle = Math.floor(this.time * 5) % 2 === 0 ? '#F97316' : '#EF4444';
         ctx.fillRect(ax + 3, ay - 1, 2, 2);
       }
@@ -2310,10 +2520,6 @@ export class PixelOfficeEngine {
     if (!isGrabbed && this.waterLevel > 0.38) {
       this.drawSwimTube(ctx, drawX + (16 * scale) / 2, drawY - actor.z + 32 * scale * 0.74);
     }
-    if (isSelected) {
-      ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 1;
-      ctx.strokeRect(drawX - 1, drawY - actor.z + 2, Math.round(16 * scale) + 2, Math.round(32 * scale) - 2);
-    }
   }
 
   collectPets(list) {
@@ -2343,6 +2549,40 @@ export class PixelOfficeEngine {
 
   drawLighting(ctx) {
     ctx.save();
+    // P1 #1 + Opus #6: Per-room active spotlight vs unmistakable idle dimming rendered OVER rugs & desks!
+    const roomState = { gemini: false, codex: false, claude: false, celeb: new Set(), err: new Set() };
+    for (const a of this.actors.values()) {
+      const p = a.data.provider === 'hermes' ? 'codex' : a.data.provider;
+      if (a.data.isBusy) roomState[p] = true;
+      if (a.data.state === 'celebrating' || a.celebrateTimer > 0) roomState.celeb.add(p);
+      if (a.data.state === 'error') roomState.err.add(p);
+    }
+    const rooms = [
+      [2.2 * TILE, 2.6 * TILE, 9.8 * TILE, 4.4 * TILE, roomState.gemini, '79, 158, 255', roomState.celeb.has('gemini'), roomState.err.has('gemini')],
+      [13.2 * TILE, 2.6 * TILE, 10.6 * TILE, 4.4 * TILE, roomState.codex, '16, 185, 129', roomState.celeb.has('codex'), roomState.err.has('codex')],
+      [2.2 * TILE, 16.4 * TILE, 21.6 * TILE, 4.8 * TILE, roomState.claude, '224, 120, 80', roomState.celeb.has('claude'), roomState.err.has('claude')]
+    ];
+    for (const [rx, ry, rw, rh, busy, rgb, celeb, hasErr] of rooms) {
+      if (!busy) {
+        ctx.fillStyle = 'rgba(3, 7, 16, 0.44)';
+        ctx.fillRect(rx, ry, rw, rh);
+      } else {
+        const g = ctx.createRadialGradient(rx + rw / 2, ry + rh / 2, 10, rx + rw / 2, ry + rh / 2, Math.max(rw, rh) * 0.72);
+        g.addColorStop(0, `rgba(${rgb}, 0.22)`);
+        g.addColorStop(0.55, 'rgba(255, 248, 220, 0.10)');
+        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(rx, ry, rw, rh);
+      }
+      if (celeb) {
+        ctx.fillStyle = `rgba(254, 240, 138, ${(0.08 + 0.05 * Math.sin(this.time * 7)).toFixed(2)})`;
+        ctx.fillRect(rx, ry, rw, rh);
+      }
+      if (hasErr) {
+        ctx.fillStyle = `rgba(239, 68, 68, ${(0.12 + 0.07 * Math.sin(this.time * 9)).toFixed(2)})`;
+        ctx.fillRect(rx, ry, rw, rh);
+      }
+    }
     if (this.weather === 'storm' || this.weather === 'collapse') {
       ctx.fillStyle = 'rgba(10, 8, 16, 0.30)';
       ctx.fillRect(TILE, TILE, WORLD_W - TILE * 2, WORLD_H - TILE * 2);
@@ -2352,7 +2592,7 @@ export class PixelOfficeEngine {
     }
     ctx.globalCompositeOperation = 'lighter';
     const rGrad = ctx.createRadialGradient(12.5 * TILE, 10.6 * TILE, 6, 12.5 * TILE, 10.6 * TILE, 72);
-    rGrad.addColorStop(0, this.weather === 'collapse' ? 'rgba(239, 68, 68, 0.38)' : this.weather === 'flood' ? 'rgba(56, 189, 248, 0.38)' : 'rgba(118, 185, 0, 0.32)');
+    rGrad.addColorStop(0, this.weather === 'collapse' ? 'rgba(239, 68, 68, 0.38)' : this.weather === 'flood' ? 'rgba(56, 189, 248, 0.38)' : 'rgba(212, 168, 83, 0.34)');
     rGrad.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = rGrad;
     ctx.fillRect(12.5 * TILE - 72, 10.6 * TILE - 72, 144, 144);
@@ -2373,86 +2613,131 @@ export class PixelOfficeEngine {
   }
 
   drawOverlays(ctx) {
-    const sorted = [...this.actors.values()].sort((a, b) => a.y - b.y);
-    for (const actor of sorted) {
+    // Opus A: Register EVERY actor & Chief sprite body box so NO nameplate ever covers another character's body/feet!
+    const placed = [
+      ...(this._zoneLabelBoxes || []),
+      { x: 2.2 * TILE - 20, y: 11.5 * TILE - 20, w: 40, h: 40 },   // Left cooling fan
+      { x: 23.2 * TILE - 20, y: 11.5 * TILE - 20, w: 40, h: 40 },  // Right cooling fan
+      { x: 11 * TILE - 4, y: 9.7 * TILE - 4, w: 56, h: 38 },       // Central core reactor
+      { x: 22.2 * TILE - 4, y: 8.8 * TILE - 4, w: 32, h: 32 },     // Foundry oven
+      { x: Math.round(this.jensen.x), y: Math.round(this.jensen.y - 16 - this.jensen.z), w: 16, h: 28 }
+    ];
+    for (const a of this.actors.values()) {
+      placed.push({ x: Math.round(a.x), y: Math.round(a.y - 16 - a.z), w: 16, h: 28 });
+    }
+    if (this.rebuildProgress > 0.15) placed.push({ x: 18 * TILE - 2, y: 7.2 * TILE - 2, w: 112, h: 18 });
+    const hitsAny = (box) => placed.some((p) => box.x < p.x + p.w && box.x + box.w > p.x && box.y < p.y + p.h && box.y + box.h > p.y);
+    const minLeft = Math.max(4, Math.round((this.view?.visibleLeft || 0) + 4));
+    const placeClean = (x, y, w, h, allowDrop = false, lockX = false) => {
+      // Opus A: Stack vertically first (avoiding sprite bodies!) and lock X when requested (e.g. Chief nameplate)!
+      const tries = lockX
+        ? [[0, 0], [0, -12], [0, -23], [0, 14]]
+        : [[0, 0], [0, -12], [0, -24], [0, 14], [-14, -12], [14, -12]];
+      const maxRight = (this.view?.visibleRight || WORLD_W) - w - 4;
+      for (const [ox, oy] of tries) {
+        const bx = Math.max(minLeft, Math.min(maxRight, Math.round(x + ox)));
+        const by = Math.max(6, Math.min(WORLD_H - h - 14, Math.round(y + oy)));
+        const cand = { x: bx, y: by, w, h };
+        if (!hitsAny(cand)) { placed.push(cand); return cand; }
+      }
+      if (allowDrop) return null;
+      const fallback = { x: Math.max(minLeft, Math.min(maxRight, Math.round(x))), y: Math.max(6, Math.round(y)), w, h };
+      placed.push(fallback);
+      return fallback;
+    };
+
+    const sortedActors = [...this.actors.values()].sort((a, b) => Number(b.data.isBusy) - Number(a.data.isBusy) || a.y - b.y);
+    for (const actor of sortedActors) {
       const d = actor.data;
       const theme = BRAND_THEMES[d.provider] || BRAND_THEMES.gemini;
       const cx = Math.round(actor.x + 8);
       const headY = Math.round(actor.y - (d.isSubagent ? 15 : 18) - actor.z);
-
       const lv = Math.max(1, Math.min(99, d.level || (1 + Math.floor((d.contextPct || 20) / 18))));
-      const koLabel = d.provider === 'hermes' ? '헤르메스 에이전트' : (theme.koName || theme.name);
+      const koLabel = d.provider === 'hermes' ? '헤르메스' : (theme.koName || theme.name);
       const badgeLabel = d.isSubagent ? `${koLabel}·SUB Lv.${lv}` : `${koLabel} Lv.${lv}`;
       ctx.save();
-      ctx.font = 'bold 5.5px "Pretendard", "JetBrains Mono", sans-serif';
-      const pillW = ctx.measureText(badgeLabel).width + 13, pillH = 11;
-      const px = Math.round(cx - pillW / 2), py = headY - 11;
+      ctx.font = 'bold 6px "Pretendard", "JetBrains Mono", sans-serif';
+      const pillW = Math.ceil(ctx.measureText(badgeLabel).width) + 14, pillH = 12;
+      const box = placeClean(cx - pillW / 2, headY - 12, pillW, pillH, false);
+      const px = box.x, py = box.y;
 
-      ctx.fillStyle = 'rgba(7, 11, 10, 0.92)';
-      ctx.fillRect(px, py, pillW, pillH);
-      ctx.strokeStyle = theme.primary; ctx.lineWidth = 0.8;
-      ctx.strokeRect(px + 0.4, py + 0.4, pillW - 0.8, pillH - 0.8);
-      drawBrandEmblem(ctx, d.provider, px + 5, py + 4.5, 0.65);
-      ctx.fillStyle = theme.light; ctx.fillText(badgeLabel, px + 10, py + 6.6);
+      drawHudPlaque(ctx, px, py, pillW, pillH, { corner: 3, shadow: false });
+      drawBrandEmblem(ctx, d.provider, px + 5.2, py + 5, 0.65);
+      ctx.fillStyle = theme.light; ctx.fillText(badgeLabel, px + 10.5, py + 7.4);
 
-      const ctxPct = d.contextPct || 15;
-      const barW = pillW - 4;
-      ctx.fillStyle = '#1E293B'; ctx.fillRect(px + 2, py + 8.5, barW, 1.5);
-      ctx.fillStyle = ctxPct >= 75 ? '#EF4444' : ctxPct >= 50 ? '#FACC15' : '#76B900';
-      ctx.fillRect(px + 2, py + 8.5, Math.round((barW * ctxPct) / 100), 1.5);
+      if (Number.isFinite(d.contextPct)) {
+        const ctxPct = d.contextPct;
+        const barW = pillW - 8;
+        ctx.fillStyle = '#1e293b'; ctx.fillRect(px + 4, py + 9.2, barW, 1.2);
+        ctx.fillStyle = ctxPct >= 75 ? '#ef4444' : ctxPct >= 50 ? '#facc15' : '#52caa0';
+        ctx.fillRect(px + 4, py + 9.2, Math.round(barW * ctxPct / 100), 1.2);
+      }
 
+      let bText = null, bCol = theme.primary, bTxt = '#F8FAFC', bPriority = false;
       if (actor.emoteTimer > 0 && actor.emote && (actor.shockTimer > 0 || actor.blessTimer > 0 || this.grabbed?.entity === actor)) {
-        this.drawSpeechBubble(ctx, cx, py - 3, actor.emote, '#FACC15', '#FFFFFF');
+        bText = actor.emote; bCol = '#FACC15'; bTxt = '#FFFFFF'; bPriority = true;
       } else if (d.state === 'waiting_user') {
-        this.drawSpeechBubble(ctx, cx, py - 3 + Math.sin(this.time * 8) * 1.5, '❗ 확인 필요!', '#EF4444', '#FEE2E2');
+        bText = '❗ 확인 필요!'; bCol = '#EF4444'; bTxt = '#FEE2E2'; bPriority = true;
       } else if (this.waterLevel > 0.48 && d.isBusy) {
-        this.drawSpeechBubble(ctx, cx, py - 3, '🌊 어푸어푸! 토큰 폭주!', '#38BDF8', '#E0F2FE');
+        bText = '🌊 어푸어푸! 토큰 폭주!'; bCol = '#38BDF8'; bTxt = '#E0F2FE'; bPriority = true;
       } else if (this.weather === 'collapse' && d.isBusy) {
-        this.drawSpeechBubble(ctx, cx, py - 3, '💥 헛돌고 있음!!', '#EF4444', '#FEE2E2');
+        bText = '💥 헛돌고 있음!!'; bCol = '#EF4444'; bTxt = '#FEE2E2'; bPriority = true;
       } else if (d.isBusy) {
         const mIcon = MISSION_META[d.mission]?.icon || d.activity?.icon || '⚡';
-        this.drawSpeechBubble(ctx, cx, py - 3, `${mIcon} ${d.activity?.label || '작업 중'}`, theme.primary, '#F8FAFC');
+        bText = `${mIcon} ${d.activity?.label || '작업 중'}`; bPriority = true;
       } else if (d.state === 'celebrating' || actor.celebrateTimer > 0) {
-        this.drawSpeechBubble(ctx, cx, py - 3, '✨ 나이스 완료!', '#FBBF24', '#FEF3C7');
+        bText = '✨ 나이스 완료!'; bCol = '#FBBF24'; bTxt = '#FEF3C7';
       } else if (d.state === 'error') {
-        this.drawSpeechBubble(ctx, cx, py - 3, '⚠️ 오류 발생!', '#F87171', '#FEE2E2');
+        bText = '⚠️ 오류 발생!'; bCol = '#F87171'; bTxt = '#FEE2E2'; bPriority = true;
       } else if (actor.emoteTimer > 0 && actor.emote) {
-        this.drawSpeechBubble(ctx, cx, py - 3, actor.emote, '#76B900', '#ECFCCB');
+        bText = actor.emote; bCol = '#D4A853'; bTxt = '#FEF3C7';
+      }
+      if (bText) {
+        this.drawSpeechBubble(ctx, px + pillW / 2, py - 3, bText, bCol, bTxt, placed, !bPriority);
       }
       ctx.restore();
     }
 
     const j = this.jensen;
-    const jcx = Math.round(j.x + 8), jpy = Math.round(j.y - 28 - j.z);
+    const jcx = Math.round(j.x + 8), jpy = Math.round(j.y - 26 - j.z);
     ctx.save();
-    ctx.font = 'bold 5.5px "JetBrains Mono", monospace';
-    const jLabel = 'CEO 젠슨황';
-    const jpw = ctx.measureText(jLabel).width + 14;
-    const jpx = Math.round(jcx - jpw / 2);
-    ctx.fillStyle = 'rgba(10, 18, 8, 0.94)';
-    ctx.fillRect(jpx, jpy, jpw, 9.5);
-    ctx.strokeStyle = '#76B900'; ctx.lineWidth = 0.9;
-    ctx.strokeRect(jpx + 0.4, jpy + 0.4, jpw - 0.8, 8.7);
-    drawBrandEmblem(ctx, 'jensen', jpx + 5, jpy + 4.8, 0.65);
-    ctx.fillStyle = '#BEF264'; ctx.fillText(jLabel, jpx + 10.5, jpy + 7);
+    ctx.font = 'bold 6px "Pretendard", "JetBrains Mono", sans-serif';
+    // Opus A: Chief nameplate locked horizontally centered over Chief sprite (0px X drift!)
+    const jLabel = '파운드리 치프';
+    const jpw = Math.ceil(ctx.measureText(jLabel).width) + 15;
+    const jBox = placeClean(jcx - jpw / 2, jpy, jpw, 11, false, true);
+    drawHudPlaque(ctx, jBox.x, jBox.y, jpw, 11, { corner: 3, shadow: false });
+    drawBrandEmblem(ctx, 'jensen', jBox.x + 5.2, jBox.y + 5.4, 0.65);
+    ctx.fillStyle = '#fde68a'; ctx.fillText(jLabel, jBox.x + 11, jBox.y + 7.8);
     if (j.quoteTimer > 0 && j.quote) {
-      const qCol = this.weather === 'collapse' || this.weather === 'storm' ? '#EF4444' : this.weather === 'flood' ? '#38BDF8' : '#76B900';
-      this.drawSpeechBubble(ctx, jcx, jpy - 3, j.quote, qCol, '#FFFFFF');
+      const qCol = this.weather === 'collapse' || this.weather === 'storm' ? '#EF4444' : this.weather === 'flood' ? '#38BDF8' : '#D4A853';
+      this.drawSpeechBubble(ctx, jBox.x + jpw / 2, jBox.y - 3, j.quote, qCol, '#FFFFFF', placed, true);
     }
     ctx.restore();
   }
 
-  drawSpeechBubble(ctx, cx, bottomY, text, borderColor, textColor) {
+  drawSpeechBubble(ctx, cx, bottomY, text, borderColor, textColor, placed = null, allowDrop = false) {
     ctx.save();
     ctx.font = 'bold 6.5px "Pretendard", "Malgun Gothic", sans-serif';
     let label = text;
-    if (ctx.measureText(label).width > 100) {
-      while (label.length > 4 && ctx.measureText(label + '…').width > 100) label = label.slice(0, -1);
+    if (ctx.measureText(label).width > 118) {
+      while (label.length > 4 && ctx.measureText(label + '…').width > 118) label = label.slice(0, -1);
       label += '…';
     }
     const bw = Math.ceil(ctx.measureText(label).width + 10), bh = 12;
-    const bx = Math.max(4, Math.min(WORLD_W - bw - 4, Math.round(cx - bw / 2)));
-    const by = Math.max(2, Math.round(bottomY - bh - 2));
+    const maxRight = (this.view?.visibleRight || WORLD_W) - bw - 4;
+    let bx = Math.max(4, Math.min(maxRight, Math.round(cx - bw / 2)));
+    let by = Math.max(4, Math.round(bottomY - bh - 2));
+    if (placed) {
+      const hits = (c) => placed.some((p) => c.x < p.x + p.w && c.x + c.w > p.x && c.y < p.y + p.h && c.y + c.h > p.y);
+      let ok = false;
+      for (const [ox, oy] of [[0, 0], [0, -13], [-20, 0], [20, 0], [0, -22]]) {
+        const cand = { x: Math.max(4, Math.min(maxRight, bx + ox)), y: Math.max(4, by + oy), w: bw, h: bh };
+        if (!hits(cand)) { bx = cand.x; by = cand.y; placed.push(cand); ok = true; break; }
+      }
+      if (!ok && allowDrop) { ctx.restore(); return; }
+      if (!ok) placed.push({ x: bx, y: by, w: bw, h: bh });
+    }
     // Authentic Kairosoft Cream/White Rounded Pill Speech Bubble!
     ctx.fillStyle = '#FFFDF5';
     ctx.beginPath();
@@ -2463,7 +2748,7 @@ export class PixelOfficeEngine {
     ctx.stroke();
     // Little pointer triangle
     ctx.fillStyle = '#FFFDF5';
-    ctx.fillRect(Math.round(cx - 1.5), by + bh - 1, 3, 2.5);
+    ctx.fillRect(Math.round(Math.max(bx + 4, Math.min(bx + bw - 6, cx - 1.5))), by + bh - 1, 3, 2.5);
     ctx.fillStyle = borderColor === '#EF4444' ? '#B91C1C' : '#2C1B0E';
     ctx.fillText(label, bx + 5, by + 8.5);
     ctx.restore();

@@ -7,6 +7,14 @@ import { CAMEO_CATALOG } from './cameos.js';
 import { MICRO_SCENES, PHASE_META, CAMERA_ANGLES, pickMicroScene, getRandomMicroScene, renderMicroSceneStage } from './microScenes.js';
 import { FoundryRpgSystem, ACHIEVEMENTS } from './rpgSystem.js';
 import { SECTION_IDENTITY, buildZoneInspectorData } from './sectionIdentity.js';
+import { SPLIT_STYLES } from './splitDirector.js';
+import { buildFixtureState, DEMO_SCENARIOS } from './demoFixtures.js';
+
+const LOGO_3D_PROVIDERS = new Set(['claude', 'gemini', 'codex', 'hermes', 'jensen']);
+function get3dLogoHtml(provider, cls = 'logo-3d-inline') {
+  const key = LOGO_3D_PROVIDERS.has(provider) ? provider : 'gemini';
+  return `<img class="${cls}" src="/assets/ui/logo-${key}-3d.png" alt="${key}" />`;
+}
 
 const audio = new OfficeAudio();
 const rpg = new FoundryRpgSystem();
@@ -17,6 +25,7 @@ let liveState = null;
 let demoMode = false;
 let demoTimer = null;
 let demoTick = 0;
+let fixtureScenario = null; // `?demo=<scenario>` → ad-safe fixtures (demoFixtures.js)
 let selectedId = null;
 let weatherOverride = null; // null = LIVE
 let toastTimer = null;
@@ -50,7 +59,6 @@ const el = {
   statReady: document.getElementById('stat-ready'),
   statRuns: document.getElementById('stat-runs'),
   agentsCount: document.getElementById('agents-count'),
-  agentsCountMob: document.getElementById('agents-count-mob'),
   clockBox: document.getElementById('clock-box'),
   agentList: document.getElementById('agent-list'),
   feedList: document.getElementById('feed-list'),
@@ -261,7 +269,7 @@ function renderZoneInspector(roomId) {
   if (data.insideAgents.length > 0) {
     el.ziLive.innerHTML = data.insideAgents.slice(0, 4).map((a) => {
       const act = a.activity?.detail || a.title || a.activity?.label || (a.isBusy ? '작업 실행 중' : '대기 중');
-      return `<div class="zi-live-row"><span>${a.isBusy ? '⚡' : '💤'}</span><span><b>${escapeHtml(a.model || a.provider)}</b>: ${escapeHtml(String(act).slice(0, 34))} <small style="color:#64748b">(CTX ${a.contextPct || 0}%)</small></span></div>`;
+      return `<div class="zi-live-row"><span>${a.isBusy ? '⚡' : '💤'}</span><span><b>${escapeHtml(a.model || a.provider)}</b>: ${escapeHtml(String(act).slice(0, 34))} ${Number.isFinite(a.contextPct) ? ' · CTX ' + a.contextPct + '%' : ''}</span></div>`;
     }).join('');
   } else {
     el.ziLive.innerHTML = `<div class="zi-live-empty">현재 이 구역에 배치된 실시간 스레드가 없습니다. (전담 에이전트 대기 중)</div>`;
@@ -428,7 +436,11 @@ function setTicker(text) {
 
 function openTray(groupKey) {
   if (!el.kairoTray) return;
-  const titles = { powers: '⚡ 신의 권능 (10종)', events: '🌪️ 실시간 사건·날씨 (13종)', worlds: '🌍 전체 세계관 & 월드 (26종)' };
+  const titles = {
+    powers: '⚡ 신의 권능 (10종)',
+    events: '🌪️ 실시간 사건·날씨 (13종)',
+    worlds: '🌍 공간 탐색기 · 239종'
+  };
   el.kairoTrayTitle.textContent = titles[groupKey] || '메뉴';
   el.kairoTray.querySelectorAll('.tray-group').forEach((g) => {
     g.classList.toggle('hidden', g.getAttribute('data-tray') !== groupKey);
@@ -650,6 +662,7 @@ function setWorldUI(worldKey) {
 }
 
 function buildDemoState(tick) {
+  if (fixtureScenario) return buildFixtureState(tick, fixtureScenario, (w) => WEATHER_UI[w]?.label || w);
   const phaseIdx = tick % 9;
   const nowIso = new Date().toISOString();
   const weatherCycle = ['rebuilding', 'blackhole', 'flood', 'boss_battle', 'blackout', 'collapse', 'jackpot', 'lava', 'sunny'];
@@ -665,13 +678,13 @@ function buildDemoState(tick) {
       updatedAt: nowIso, ageSec: 1
     },
     {
-      id: 'demo-claude-vfx', title: '로토 세 지역 확인 & 에펙 키잉', project: '쇼헤이_공유용_1201',
-      provider: 'claude', model: 'Claude Opus 5.5', state: phaseIdx === 4 ? 'waiting_user' : 'delegating', phase: 'thinking',
+      id: 'demo-claude-vfx', title: 'VFX 4K 키잉 & 레이어 패치', project: 'Rooftop_Cinema_4K',
+      provider: 'claude', model: 'Claude Opus', state: phaseIdx === 4 ? 'waiting_user' : 'delegating', phase: 'thinking',
       microSceneHint: 'gollum token ring roto mask thinking',
       isBusy: true, isSubagent: false, contextPct: phaseIdx === 5 ? 95 : 82, contextStage: 'overclock', mission: 'vfx_roto',
       activity: phaseIdx === 4
-        ? { action: 'waiting_user', icon: '❗', label: '승인 기다리는 중!', detail: 'E컷 신발 패치 확인' }
-        : { action: 'delegating', icon: '🎬', label: 'VFX 로토 패치 협업', detail: 'Opus AI 국소 패치' },
+        ? { action: 'waiting_user', icon: '❗', label: '승인 기다리는 중!', detail: 'E컷 마스크 패치 확인' }
+        : { action: 'delegating', icon: '🎬', label: 'VFX 로토 패치 협업', detail: 'AI 국소 마스크 패치' },
       updatedAt: nowIso, ageSec: 1
     },
     {
@@ -715,18 +728,18 @@ function buildDemoState(tick) {
 
   const subagents = [
     {
-      id: 'demo-sub-opus', title: 'Opus AI 국소 패치 (손·신발)', project: '쇼헤이_공유용_1201',
-      provider: 'claude', model: 'Claude Opus 5.5', state: 'working', phase: 'coding',
+      id: 'demo-sub-opus', title: 'AI 국소 마스크 패치 (SUB)', project: 'Rooftop_Cinema_4K',
+      provider: 'claude', model: 'Claude Opus', state: 'working', phase: 'coding',
       isBusy: true, isSubagent: true, parentThreadId: 'demo-claude-vfx',
       contextPct: 86, contextStage: 'overclock', mission: 'vfx_roto',
-      activity: { action: 'tool', icon: '🎬', label: '손·신발 로토 패치', detail: 'Roto Patch' },
+      activity: { action: 'tool', icon: '🎬', label: '마스크 로토 패치', detail: 'Roto Patch' },
       updatedAt: nowIso, ageSec: 1
     }
   ];
 
   const feed = [
     { id: 'f0', provider: 'hermes', threadTitle: '헤르메스 마린 분대', icon: '🔫', label: '가우스 소총 버그 소탕', detail: '스팀팩 ON · 드롭포드 착륙', updatedAt: nowIso },
-    { id: 'f1', provider: 'claude', threadTitle: 'Opus AI 국소 패치', icon: '🎬', label: 'VFX 로토 스테이지', detail: '손·신발 국소 패치', updatedAt: nowIso },
+    { id: 'f1', provider: 'claude', threadTitle: 'AI 국소 마스크 패치', icon: '🎬', label: 'VFX 로토 스테이지', detail: '로토 국소 패치', updatedAt: nowIso },
     { id: 'f2', provider: 'gemini', threadTitle: 'AI 이미지를 3D로 구현', icon: '🧊', label: 'Higgsfield MCP + 3D', detail: 'SKILL.md 종이학 소환', updatedAt: nowIso },
     { id: 'f3', provider: 'codex',  threadTitle: '아스트라 166종 마이크로 씬', icon: '🎲', label: '6종 카메라 앵글 배포', detail: '생각 52종 + 호출 32종', updatedAt: nowIso }
   ];
@@ -797,7 +810,7 @@ function syncMainLiveDock(combined) {
     // Smoothly update ETA text in place without recreating canvas DOM nodes!
     featured.forEach((a, idx) => {
       const card = el.mldCards.querySelector(`[data-mld-idx="${idx}"] .mld-meta span:first-child`);
-      if (card) card.textContent = a.eta?.label || `CTX ${a.contextPct || 25}%`;
+      if (card) card.textContent = a.eta?.label || (Number.isFinite(a.contextPct) ? 'CTX ' + a.contextPct + '%' : '');
     });
     return;
   }
@@ -812,7 +825,7 @@ function syncMainLiveDock(combined) {
     const tagTxt = liveDockUseMicro ? `${micro.icon} ${micro.title}` : `${meta.icon} ${meta.label}`;
     const who = `${a.provider === 'hermes' ? '헤르메스' : theme.koName} Lv.${a.level || 1}`;
     const detail = `${a.activity?.icon || '⚡'} ${a.activity?.label || '작업 중'}${a.activity?.detail ? ` — ${a.activity.detail}` : ''}`;
-    const etaTxt = a.eta?.label || `CTX ${a.contextPct || 25}%`;
+    const etaTxt = a.eta?.label || (Number.isFinite(a.contextPct) ? 'CTX ' + a.contextPct + '%' : '');
     return `
       <div class="mld-card" data-mld-idx="${idx}" style="border-color:${theme.primary}88">
         <div class="mld-card-top">
@@ -890,6 +903,18 @@ function startLiveDockLoop() {
   liveDockRaf = requestAnimationFrame(tick);
 }
 
+function sanitizeDisplayDetail(raw, label) {
+  const s = String(raw || '').trim();
+  if (!s || /^[\{\[]/.test(s) || /"cell_id"|"yield_time|"\w+"\s*:/.test(s)) return '';
+  if (label && s.toLowerCase() === String(label).trim().toLowerCase()) return '';
+  if (/^(?:exec|bash|shell|tool)$/i.test(s) && label && /exec|터미널|실행|완료/i.test(label)) return '';
+  // Mask raw internal frame/commercial filenames into clean readable work descriptions
+  if (/\.(?:png|jpe?g|webp|exr|psd|mp4|mov)$/i.test(s) || /_f\d{3,}|timestrip|shoes|shohei|플레어유|신발컷|로토 세 지역/i.test(s)) {
+    return '미디어 시퀀스 검수';
+  }
+  return s.length > 56 ? s.slice(0, 55).trimEnd() + '…' : s;
+}
+
 function applyState(state) {
   if (!state || !state.ok) return;
 
@@ -897,14 +922,9 @@ function applyState(state) {
   const ws = state.worldStatus || {};
   updateWeatherBadge(ws);
 
-  el.statWorking.textContent = s.working ?? 0;
-  el.statSub.textContent = s.activeSubagents ?? 0;
-  el.statReady.textContent = s.ready ?? 0;
-  el.statRuns.textContent = s.todayRuns ?? 0;
-
   const combined = [...(state.agents || []), ...(state.subagents || [])];
   const prof = getEffectiveDomainProfile(state.domainProfile);
-  // Compute domain-calibrated persistent RPG Level + Automatic POD/Desk Evolution (zero manual upgrade clicking!)
+  // Compute domain-calibrated persistent RPG Level BEFORE building projectCards (fixes E6 Lv.1 vs Lv.16-28 mismatch!)
   const autoDeskLevels = { gemini: 1, claude: 1, codex: 1, hermes: 1 };
   const lvToPod = (lv) => (lv >= 25 ? 5 : lv >= 20 ? 4 : lv >= 15 ? 3 : lv >= 10 ? 2 : 1);
   for (const k of ['claude', 'gemini', 'codex', 'hermes']) {
@@ -912,11 +932,15 @@ function applyState(state) {
     autoDeskLevels[k] = lvToPod(lv);
   }
   if (engine) engine.setDeskLevels(autoDeskLevels);
-  const topLv = Math.max(prof.providers?.claude?.baseLevel || 12, prof.providers?.gemini?.baseLevel || 10);
+  const topLv = Math.max(
+    prof.providers?.claude?.baseLevel || 12,
+    prof.providers?.gemini?.baseLevel || 10,
+    prof.providers?.codex?.baseLevel || 10
+  );
   if (el.telGp) el.telGp.textContent = `Lv.${topLv}`;
   if (el.telAutoLv) el.telAutoLv.textContent = 'AUTO';
   if (el.autoEvolveNote) {
-    el.autoEvolveNote.textContent = `✨ 자동 진화 · 클로드 POD Lv.${autoDeskLevels.claude} · 제미나이 Lv.${autoDeskLevels.gemini} · 코덱스 Lv.${autoDeskLevels.codex}`;
+    el.autoEvolveNote.textContent = `✨ 워크스테이션 자동 진화 · 클로드 T${autoDeskLevels.claude} · 제미나이 T${autoDeskLevels.gemini} · 코덱스 T${autoDeskLevels.codex}`;
   }
   for (const a of combined) {
     const baseXp = rpg.state.roster[a.provider]?.xp || 120;
@@ -927,37 +951,65 @@ function applyState(state) {
   }
   if (engine) engine.syncState(state);
 
-  // Render Live Bottom Project Progress Strip (grouped by local session projects)
-  if (el.projBarsWrap) {
-    const projMap = new Map();
-    for (const a of combined) {
-      const pName = a.project || 'Scratchpad';
-      const cur = projMap.get(pName) || { name: pName, total: 0, done: 0, ctxSum: 0, busy: 0 };
-      cur.total++;
-      cur.ctxSum += (a.contextPct || 25);
-      if (a.state === 'celebrating' || a.state === 'ready' || a.state === 'idle') cur.done++;
-      if (a.isBusy) cur.busy++;
-      projMap.set(pName, cur);
-    }
-    const projList = [...projMap.values()].slice(0, 5);
-    el.projBarsWrap.innerHTML = projList.map((p) => {
-      const pct = Math.min(99, Math.max(15, Math.round((p.done / Math.max(1, p.total)) * 55 + (p.ctxSum / Math.max(1, p.total)) * 0.45)));
-      return `
-        <div class="proj-pill">
-          <span class="proj-name">${escapeHtml(p.name)}</span>
-          <div class="proj-track"><div class="proj-fill" style="width:${pct}%"></div></div>
-          <span class="proj-pct">${pct}%</span>
-        </div>
-      `;
-    }).join('');
-  }
-  el.agentsCount.textContent = `${combined.length}명`;
-  if (el.agentsCountMob) el.agentsCountMob.textContent = String(combined.length);
+  const workingNow = combined.filter((a) => a.isBusy).length;
+  const activeSubsNow = (state.subagents || []).filter((a) => a.isBusy).length;
+  const readyNow = combined.filter((a) => !a.isBusy).length;
+  el.statWorking.textContent = workingNow;
+  el.statSub.textContent = activeSubsNow;
+  el.statReady.textContent = readyNow;
+  el.statRuns.textContent = s.todayRuns ?? combined.length;
 
-  const maxCtx = ws.maxCtx ?? combined.reduce((m, a) => Math.max(m, a.contextPct || 15), 15);
-  const gpuLoad = Math.min(99, 14 + (s.working || 0) * 24 + Math.round(maxCtx * 0.25));
-  if (el.telLoad) el.telLoad.textContent = `${gpuLoad}%`;
-  if (el.telCtx) { el.telCtx.textContent = `${maxCtx}%`; el.telCtx.classList.toggle('hot', maxCtx >= 75); }
+  const projects = new Map();
+  for (const a of combined) {
+    const key = a.projectId || a.project || a.id;
+    const group = projects.get(key) || { name: a.project || '새 프로젝트', roots: [], subs: [] };
+    (a.isSubagent ? group.subs : group.roots).push(a);
+    projects.set(key, group);
+  }
+  const compareActivity = (a, b) =>
+    Number(b.isBusy) - Number(a.isBusy) ||
+    Number(b.state === 'error') - Number(a.state === 'error') ||
+    (a.ageSec || 0) - (b.ageSec || 0);
+  const projectCards = [...projects.values()].map(({ name, roots, subs }) => {
+    roots.sort(compareActivity);
+    subs.sort(compareActivity);
+    const main = roots[0] || subs[0];
+    const active = main.isBusy ? main : subs.find((sub) => sub.isBusy) || (main.state === 'error' ? main : subs.find((sub) => sub.state === 'error')) || main;
+    const hasErrorSibling = [...roots, ...subs].some((x) => x.state === 'error') && active.state !== 'error';
+    return {
+      ...main,
+      activeWorkerId: active.id,
+      project: name,
+      isBusy: active.isBusy,
+      state: active.state,
+      hasErrorSibling,
+      activity: active.activity,
+      mission: active.mission || main.mission,
+      contextPct: Number.isFinite(active.contextPct) ? active.contextPct : main.contextPct,
+      contextStage: active.contextStage || main.contextStage,
+      party: subs.filter((sub) => sub !== main),
+      peers: roots.slice(1),
+      openCount: [...roots, ...subs].filter((a) => a.isBusy).length
+    };
+  }).sort(compareActivity);
+
+  if (el.projBarsWrap) {
+    el.projBarsWrap.innerHTML = projectCards.filter((p) => p.openCount).slice(0, 5).map((p) =>
+      '<span class="proj-pill"><span class="proj-name">' + escapeHtml(p.project) +
+      '</span><span class="proj-count">작업 중 ' + p.openCount + '</span></span>').join('');
+    document.getElementById('project-progress-strip').hidden = !el.projBarsWrap.innerHTML;
+  }
+  el.agentsCount.textContent = `프로젝트 ${projects.size} · 작업 중 ${workingNow} · 서브 ${activeSubsNow} · 대기 ${readyNow}`;
+
+  const contexts = combined.map((a) => a.contextPct).filter(Number.isFinite);
+  const maxCtx = contexts.length ? Math.max(...contexts) : null;
+  const gpuLoad = Math.min(99, 14 + (s.working || 0) * 24 + Math.round((maxCtx ?? 0) * 0.25));
+  if (el.telLoad) el.telLoad.textContent = gpuLoad + '%';
+  if (el.telCtx) {
+    el.telCtx.parentElement.hidden = maxCtx === null;
+    el.telCtx.textContent = maxCtx === null ? '' : maxCtx + '%';
+    el.telCtx.classList.toggle('hot', maxCtx >= 75);
+  }
   if (el.telTok) {
     const actIdx = ws.activityIndex ?? ws.tokenBurnRate ?? 15;
     el.telTok.textContent = `${actIdx}%`;
@@ -980,9 +1032,9 @@ function applyState(state) {
   }
 
   // Update Kairosoft Power/Context meter ("마력") & Live Cause Ticker (P1 #6: strictly attribute subagents to their parent!)
-  const powerScore = (rpg.state.totalXp || 120) * 8 + maxCtx * 35 + (s.todayRuns || 0) * 12;
+  const powerScore = (rpg.state.totalXp || 120) * 8 + (maxCtx ?? 0) * 35 + (s.todayRuns || 0) * 12;
   if (el.kairoPowerVal) el.kairoPowerVal.textContent = String(powerScore);
-  if (el.kairoPowerFill) el.kairoPowerFill.style.width = `${Math.min(100, Math.max(12, maxCtx))}%`;
+  if (el.kairoPowerFill) el.kairoPowerFill.style.width = `${Math.min(100, maxCtx ?? 0)}%`;
 
   const trimEllip = (str, n) => {
     const t = String(str || '').trim();
@@ -1000,8 +1052,9 @@ function applyState(state) {
     setTicker(`🚨 ${ws.weatherLabel || '경보'} — 원인: ${ws.alertReason}${subSummary}`);
   } else if (activeAgent) {
     const pMeta = PHASE_META[activeAgent.phase] || { icon: '⚡', label: '작업' };
-    const etaTail = activeAgent.eta?.label ? ` · ${activeAgent.eta.label}` : '';
-    setTicker(`${pMeta.icon} [${BRAND_THEMES[activeAgent.provider]?.koName || activeAgent.provider}] ${activeAgent.title} — ${activeAgent.activity?.label || '실행 중'} (CTX ${activeAgent.contextPct || 20}%${etaTail})${subSummary}`);
+    const ctxText = Number.isFinite(activeAgent.contextPct) ? ' · CTX ' + activeAgent.contextPct + '%' : '';
+    const etaTail = activeAgent.eta?.label ? ' · ' + activeAgent.eta.label : '';
+    setTicker(`${pMeta.icon} [${BRAND_THEMES[activeAgent.provider]?.koName || activeAgent.provider}] ${activeAgent.title} — ${activeAgent.activity?.label || '실행 중'}${ctxText}${etaTail}${subSummary}`);
   }
 
   if (selectedId) {
@@ -1009,33 +1062,38 @@ function applyState(state) {
     if (found) renderInspector(found);
   }
 
-  // Group active subagents strictly by exact parentThreadId (Fable P1 #5: never attach to unrelated parents!)
-  const parentCards = (state.agents || []).map((p) => ({ ...p, nestedSubs: [] }));
-  const unmatchedSubs = [];
-  for (const sub of (state.subagents || [])) {
-    const host = sub.parentThreadId ? parentCards.find((p) => p.id === sub.parentThreadId) : null;
-    if (host) host.nestedSubs.push(sub);
-    else unmatchedSubs.push({ ...sub, nestedSubs: [] });
-  }
-  const displayAgents = [...parentCards, ...unmatchedSubs];
-
-  const nextAgentsHtml = displayAgents
+  const nextAgentsHtml = projectCards
     .map((a) => {
       const theme = BRAND_THEMES[a.provider] || BRAND_THEMES.gemini;
       const chipLabel = STATE_LABELS[a.state] || a.state;
       const meta = MISSION_META[a.mission] || MISSION_META.hq;
       const pMeta = PHASE_META[a.phase] || { icon: '💭', label: '대기' };
       const portrait = getPortraitUrl(a.provider, a.id);
-      const ctxPct = a.contextPct || 20;
+      const ctxPct = a.contextPct;
       const ctxStage = a.contextStage || (ctxPct >= 75 ? 'overclock' : ctxPct >= 55 ? 'heavy' : ctxPct >= 30 ? 'warm' : 'fresh');
-      const act = `${pMeta.icon} ${pMeta.label} · ${a.activity?.label || '대기 중'}`;
-      const nestedHtml = (a.nestedSubs || []).length
-        ? `<div class="nested-sub-list">${a.nestedSubs.map((s) => `
-            <div class="nested-sub-row">
-              <span class="nested-sub-branch">↳ 🤝 SUB</span>
-              <span class="nested-sub-title">${escapeHtml(s.title)}</span>
-              <span class="nested-sub-act">${escapeHtml(s.activity?.label || '협업 중')}</span>
-            </div>`).join('')}</div>`
+      const act = a.activity?.label || pMeta.label;
+      const portraitSlot = (member) => {
+        const pic = getPortraitUrl(member.provider, member.id);
+        const brand = BRAND_THEMES[member.provider] || BRAND_THEMES.gemini;
+        const label = [brand.koName, member.title, member.activity?.label].filter(Boolean).join(' · ');
+        return '<button type="button" class="party-slot' + (member.isBusy ? ' active' : '') +
+          '" data-member="' + escapeHtml(member.id) + '" title="' + escapeHtml(label) +
+          '" aria-label="' + escapeHtml(label) + '">' +
+          (pic ? '<img src="' + pic + '" alt="" />' : escapeHtml(brand.glyph)) + '</button>';
+      };
+      const overflowPill = (extra, kindLabel) => {
+        const txt = extra > 99 ? '+99+' : '+' + extra;
+        return '<span class="party-overflow" title="' + kindLabel + ' ' + (extra + 4) + '명">' + txt + '</span>';
+      };
+      const partyHtml = a.party.length
+        ? '<div class="party-row" aria-label="서브에이전트"><span>서브</span>' +
+          a.party.slice(0, 4).map(portraitSlot).join('') +
+          (a.party.length > 4 ? overflowPill(a.party.length - 4, '서브에이전트') : '') + '</div>'
+        : '';
+      const peersHtml = a.peers.length
+        ? '<div class="party-row" aria-label="같은 프로젝트의 독립 세션"><span>같은 프로젝트</span>' +
+          a.peers.slice(0, 4).map(portraitSlot).join('') +
+          (a.peers.length > 4 ? overflowPill(a.peers.length - 4, '독립 세션') : '') + '</div>'
         : '';
       const imgThumbHtml = a.inspectedImage?.url
         ? `<div class="agent-img-pill" title="실시간 확인 중인 이미지: ${escapeHtml(a.inspectedImage.name)}">
@@ -1043,32 +1101,35 @@ function applyState(state) {
             <span>👁️ ${escapeHtml(a.inspectedImage.name)}</span>
           </div>`
         : '';
+      const cardModeCls = a.isBusy ? 'state-working' : (a.state === 'error' ? 'state-error' : (a.state === 'celebrating' ? 'state-clear' : 'state-idle'));
+      const statusDisplay = a.isBusy ? `🔥 ${chipLabel}` : (a.state === 'error' ? `🚨 ${chipLabel}` : (a.state === 'celebrating' ? `✨ ${chipLabel}` : `❄️ ${chipLabel}`));
+      const cleanDetail = sanitizeDisplayDetail(a.activity?.detail, act);
       return `
-        <div class="agent-card ${a.provider} ${a.isBusy ? 'busy' : ''} ${selectedId === a.id ? 'selected' : ''}" data-id="${escapeHtml(a.id)}">
+        <div class="agent-card ${a.provider} ${cardModeCls} ${a.isBusy ? 'busy' : ''} ${[a, ...a.peers, ...a.party].some((m) => selectedId === m.id) ? 'selected' : ''}" data-id="${escapeHtml(a.id)}">
           <div class="portrait-frame">
-            ${portrait ? `<img class="portrait-img" src="${portrait}" alt="" />` : theme.glyph}
+            ${portrait ? `<img class="portrait-img" src="${portrait}" alt="" />` : get3dLogoHtml(a.provider, 'logo-3d-portrait')}
           </div>
           <div class="agent-card-body">
             <div class="agent-card-top">
-              <span class="agent-badge ${a.provider}">${theme.glyph} ${a.provider === 'hermes' ? '헤르메스 에이전트' : theme.koName} Lv.${a.level || 1}${a.isSubagent ? '·SUB' : ''}</span>
-              <span class="status-chip ${a.state}">${chipLabel}</span>
+              <span class="agent-badge ${a.provider}">${get3dLogoHtml(a.provider)}${a.provider === 'hermes' ? '헤르메스 에이전트' : theme.koName} Lv.${a.level || 12}${a.isSubagent ? '·SUB' : ''}</span>
+              <span class="status-chip ${a.state}">${statusDisplay}</span>${a.hasErrorSibling ? '<span class="status-chip error" title="같은 프로젝트 내 최근 오류">⚠ 오류</span>' : ''}
             </div>
-            <div class="agent-title">${escapeHtml(a.title)}</div>
+            <div class="agent-title" title="${escapeHtml(a.project)}">${escapeHtml(a.project)}</div>
             <div class="agent-subline">
-              <span class="agent-act">${escapeHtml(act)}</span>
+              <span class="agent-act" title="${escapeHtml(cleanDetail || act)}">${escapeHtml(act)}${cleanDetail ? ' · ' + escapeHtml(cleanDetail) : ''}</span>
               <span>${formatAge(a.ageSec || 0)}</span>
             </div>
             ${a.eta?.label ? `
             <div class="agent-eta-row">
               <span class="agent-eta-pill">${escapeHtml(a.eta.label)}</span>
-              <div class="agent-eta-track"><div class="agent-eta-fill" style="width:${a.eta.progressPct || 35}%"></div></div>
+              <div class="agent-eta-track"><div class="agent-eta-fill" style="width:${a.eta.progressPct ?? 0}%"></div></div>
             </div>` : ''}
             ${imgThumbHtml}
-            ${nestedHtml}
+            ${partyHtml}
+            ${peersHtml}
             <div class="ctx-bar-row">
-              <div class="ctx-track"><div class="ctx-fill ${ctxStage}" style="width:${ctxPct}%"></div></div>
-              <span class="ctx-tag">CTX ${ctxPct}%</span>
-              <button class="world-jump-mini" data-jump="${escapeHtml(a.mission || 'hq')}">${meta.icon} ${meta.label}</button>
+              ${Number.isFinite(ctxPct) ? `<div class="ctx-track"><div class="ctx-fill ${ctxStage}" style="width:${ctxPct}%"></div></div><span class="ctx-tag">CTX ${ctxPct}%</span>` : ''}
+              <button class="world-jump-mini" data-jump="${escapeHtml(a.mission || 'hq')}" data-worker-id="${escapeHtml(a.activeWorkerId || a.id)}">${meta.icon} ${meta.label}</button>
             </div>
           </div>
         </div>
@@ -1082,14 +1143,15 @@ function applyState(state) {
     el.agentList.innerHTML = nextAgentsHtml;
   }
 
-  // Deduplicate consecutive identical event-log rows with crisp "×N" counter (Fable feedback!)
+  // Deduplicate consecutive identical event-log rows with crisp "×N" counter + sanitize raw JSON/empty repeats!
   const groupedFeed = [];
   for (const f of (state.feed || []).slice(0, 28)) {
+    const cleanDet = sanitizeDisplayDetail(f.detail, f.label);
     const prev = groupedFeed[groupedFeed.length - 1];
-    if (prev && prev.threadTitle === f.threadTitle && prev.label === f.label && prev.detail === f.detail) {
+    if (prev && prev.threadTitle === f.threadTitle && prev.label === f.label && prev.cleanDet === cleanDet) {
       prev._count = (prev._count || 1) + 1;
     } else {
-      groupedFeed.push({ ...f, _count: 1 });
+      groupedFeed.push({ ...f, cleanDet, _count: 1 });
     }
     if (groupedFeed.length >= 16) break;
   }
@@ -1103,10 +1165,10 @@ function applyState(state) {
           <div class="feed-icon">${escapeHtml(f.icon || '⚡')}</div>
           <div class="feed-body">
             <div class="feed-head">
-              <span class="feed-who ${f.provider}">${theme.glyph} ${escapeHtml(f.threadTitle)} ${cntBadge}</span>
+              <span class="feed-who ${f.provider}">${get3dLogoHtml(f.provider)}${escapeHtml(f.threadTitle)} ${cntBadge}</span>
               <span class="feed-time">${formatTimeShort(f.updatedAt)}</span>
             </div>
-            <div class="feed-desc">${escapeHtml(f.label)}${f.detail ? ` — ${escapeHtml(f.detail)}` : ''}</div>
+            <div class="feed-desc">${escapeHtml(f.label)}${f.cleanDet ? ` — ${escapeHtml(f.cleanDet)}` : ''}</div>
           </div>
         </div>
       `;
@@ -1146,7 +1208,7 @@ function bindControls() {
     const card = e.target.closest('.agent-card');
     if (!card) return;
     const jumpBtn = e.target.closest('.world-jump-mini');
-    const id = card.getAttribute('data-id');
+    const id = jumpBtn?.dataset.workerId || e.target.closest('[data-member]')?.dataset.member || card.dataset.id;
     selectedId = id;
     engine?.selectActor(id);
     const activeSt = demoMode ? buildDemoState(demoTick) : liveState;
@@ -1226,7 +1288,7 @@ function bindControls() {
     });
   });
 
-  // ── 15-WORLD + 166-MICRO-SCENE STAGE SWITCHER ──
+  // ── 15-WORLD + 166-MICRO-SCENE + 300+ SPACE EXPLORER ──
   el.worldRibbon.querySelectorAll('.world-chip').forEach((btn) => {
     btn.addEventListener('click', () => {
       const target = btn.getAttribute('data-world');
@@ -1237,6 +1299,170 @@ function bindControls() {
       setWorldUI(target);
     });
   });
+
+  // Tabbed & Searchable 300+ Space Explorer inside 공간 목록!
+  const expTabs = document.getElementById('world-explorer-tabs');
+  const expSearch = document.getElementById('world-explorer-search');
+  const expSubbar = document.getElementById('world-explorer-subbar');
+  const expStatic = document.getElementById('world-explorer-static');
+  const expDynamic = document.getElementById('world-explorer-dynamic');
+  let activeExpTab = 'worlds';
+  let activeMicroPhase = 'all';
+
+  const SIM_LIST = [
+    { key: 'live', icon: '📡', label: '실시간 자동' },
+    { key: 'sunny', icon: '☀️', label: '쾌청' },
+    { key: 'rain', icon: '🌧️', label: '소나기' },
+    { key: 'storm', icon: '⛈️', label: '폭풍 경고' },
+    { key: 'flood', icon: '🌊', label: '토큰 대홍수' },
+    { key: 'collapse', icon: '🚨', label: '지붕 붕괴' },
+    { key: 'rebuilding', icon: '🔨', label: '드론 재건' },
+    { key: 'blackhole', icon: '🕳️', label: '컴팩션 블랙홀' },
+    { key: 'boss_battle', icon: '👾', label: '머지 보스전' },
+    { key: 'blackout', icon: '🔦', label: '429 정전' },
+    { key: 'ghosts', icon: '👻', label: '환각 유령' },
+    { key: 'jackpot', icon: '🎰', label: '캐시 잭팟' },
+    { key: 'lava', icon: '🌋', label: '95°C 용암토스트' },
+    { key: 'disco', icon: '🪩', label: 'RTX 디스코' }
+  ];
+
+  const renderWorldExplorer = () => {
+    if (!expStatic || !expDynamic || !expSubbar) return;
+    const q = (expSearch?.value || '').trim().toLowerCase();
+
+    if (activeExpTab === 'worlds' && !q) {
+      expStatic.classList.remove('hidden');
+      expDynamic.classList.add('hidden');
+      expSubbar.classList.add('hidden');
+      return;
+    }
+    expStatic.classList.add('hidden');
+    expDynamic.classList.remove('hidden');
+
+    if (activeExpTab === 'micro' || (q && activeExpTab === 'worlds')) {
+      const phases = Object.keys(MICRO_SCENES);
+      if (activeExpTab === 'micro') {
+        expSubbar.classList.remove('hidden');
+        expSubbar.innerHTML = [
+          `<button class="tray-tab ${activeMicroPhase === 'all' ? 'active' : ''}" data-mphase="all">전체 (166)</button>`,
+          ...phases.map((p) => {
+            const pm = PHASE_META[p] || { icon: '🎲', label: p };
+            return `<button class="tray-tab ${activeMicroPhase === p ? 'active' : ''}" data-mphase="${p}">${pm.icon} ${pm.label} (${MICRO_SCENES[p].length})</button>`;
+          })
+        ].join('');
+        expSubbar.querySelectorAll('[data-mphase]').forEach((b) => {
+          b.addEventListener('click', () => {
+            activeMicroPhase = b.getAttribute('data-mphase');
+            renderWorldExplorer();
+          });
+        });
+      } else {
+        expSubbar.classList.add('hidden');
+      }
+
+      const items = [];
+      if (q && activeExpTab === 'worlds') {
+        expStatic.querySelectorAll('.world-chip').forEach((btn) => {
+          if (btn.textContent.toLowerCase().includes(q)) {
+            items.push(`<button class="kairo-chip world-chip" data-exp-world="${btn.getAttribute('data-world')}">${btn.textContent}</button>`);
+          }
+        });
+      }
+      for (const p of phases) {
+        if (activeExpTab === 'micro' && activeMicroPhase !== 'all' && activeMicroPhase !== p) continue;
+        for (const sc of MICRO_SCENES[p]) {
+          if (q && !`${sc.title} ${sc.quip || ''} ${sc.id}`.toLowerCase().includes(q)) continue;
+          items.push(`<button class="kairo-chip world-chip" data-exp-micro="${escapeHtml(sc.id)}" title="${escapeHtml(sc.quip || '')}">${sc.icon || '🎲'} ${escapeHtml(sc.title)}</button>`);
+        }
+      }
+      expDynamic.innerHTML = items.length ? items.join('') : '<span class="auto-evolve-note">검색 결과가 없습니다.</span>';
+      expDynamic.querySelectorAll('[data-exp-world]').forEach((b) => {
+        b.addEventListener('click', () => setWorldUI(b.getAttribute('data-exp-world')));
+      });
+      expDynamic.querySelectorAll('[data-exp-micro]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const id = b.getAttribute('data-exp-micro');
+          for (const list of Object.values(MICRO_SCENES)) {
+            const found = list.find((x) => x.id === id);
+            if (found) {
+              engine?.setMicroScene(found);
+              setWorldUI('micro_stage');
+              showToast(found.icon || '🎲', `166씬: ${found.title}`, found.quip || '실시간 재생');
+              break;
+            }
+          }
+        });
+      });
+      return;
+    }
+
+    expSubbar.classList.add('hidden');
+    if (activeExpTab === 'sim') {
+      expDynamic.innerHTML = SIM_LIST
+        .filter((s) => !q || s.label.toLowerCase().includes(q))
+        .map((s) => `<button class="kairo-chip world-chip" data-exp-sim="${s.key}">${s.icon} ${s.label}</button>`)
+        .join('');
+      expDynamic.querySelectorAll('[data-exp-sim]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const w = b.getAttribute('data-exp-sim');
+          weatherOverride = w === 'live' ? null : w;
+          engine?.setWeatherOverride(weatherOverride);
+          setWorldUI('hq');
+          showToast('⛈️', `시뮬레이션 발동: ${b.textContent}`, '실시간 물리·날씨 연출 적용');
+        });
+      });
+    } else if (activeExpTab === 'cameo') {
+      expDynamic.innerHTML = CAMEO_CATALOG
+        .filter((c) => !q || `${c.name} ${c.id}`.toLowerCase().includes(q))
+        .map((c) => `<button class="kairo-chip world-chip" data-exp-cameo="${escapeHtml(c.id)}">${c.icon} ${escapeHtml(c.name)}</button>`)
+        .join('');
+      expDynamic.querySelectorAll('[data-exp-cameo]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const id = b.getAttribute('data-exp-cameo');
+          setWorldUI('hq');
+          engine?.spawnCameo(id, '300+ 공간 탐색기에서 직접 소환!');
+        });
+      });
+    } else if (activeExpTab === 'islands') {
+      const entries = Object.entries(SECTION_IDENTITY || {});
+      const hubBtn = `<button class="kairo-chip world-chip" data-exp-island="0">🏛️ 중앙 천공 광장 (HUB)</button>`;
+      expDynamic.innerHTML = [
+        hubBtn,
+        ...entries
+          .filter(([, z]) => !q || `${z.name} ${z.tagline}`.toLowerCase().includes(q))
+          .map(([id, z]) => `<button class="kairo-chip world-chip" data-exp-island="${id}">${z.num || ''} ${z.icon || '🏝️'} ${escapeHtml(z.name)}</button>`)
+      ].join('');
+      expDynamic.querySelectorAll('[data-exp-island]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const rid = Number(b.getAttribute('data-exp-island'));
+          setWorldUI('iso_campus');
+          engine?.isoWorld?.focusRoom?.(rid);
+          el.kairoTray?.classList.add('hidden');
+        });
+      });
+    } else if (activeExpTab === 'splits') {
+      expDynamic.innerHTML = SPLIT_STYLES
+        .map((s) => `<button class="kairo-chip world-chip" data-exp-split="${s.id}">${s.icon} ${escapeHtml(s.label)}</button>`)
+        .join('');
+      expDynamic.querySelectorAll('[data-exp-split]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const sid = b.getAttribute('data-exp-split');
+          const allAgents = [...(liveState?.agents || []), ...(liveState?.subagents || [])];
+          engine?.splitDirector?.setManualSplit(sid, allAgents);
+          el.kairoTray?.classList.add('hidden');
+        });
+      });
+    }
+  };
+
+  expTabs?.querySelectorAll('.tray-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      activeExpTab = tab.getAttribute('data-wtab') || 'worlds';
+      expTabs.querySelectorAll('.tray-tab').forEach((t) => t.classList.toggle('active', t === tab));
+      renderWorldExplorer();
+    });
+  });
+  expSearch?.addEventListener('input', renderWorldExplorer);
 
   // ── INSTANT CAMEO & HERMES MARINE DROP-POD BUTTONS! ──
   el.btnCameo?.addEventListener('click', () => {
@@ -1676,6 +1902,19 @@ async function init() {
       else if (liveState) applyState(liveState);
     })
     .catch((err) => console.warn('[init] partial asset load:', err));
+
+  // Ad-safe fixture mode: ?demo=idle|one|two|three|ramp|contrast|clear (no paths/slugs/real names)
+  const demoParam = qParams.get('demo');
+  if (demoParam && DEMO_SCENARIOS.includes(demoParam)) {
+    fixtureScenario = demoParam;
+    demoMode = true;
+    demoTick = parseInt(qParams.get('tick') || '0', 10) || 0;
+    if (el.liveDot) el.liveDot.className = 'live-dot demo';
+    applyState(buildDemoState(demoTick));
+    if (qParams.get('freeze') !== '1') {
+      demoTimer = setInterval(() => { demoTick++; applyState(buildDemoState(demoTick)); }, 6500);
+    }
+  }
 
   const inspectRoom = parseInt(qParams.get('inspect') || '0', 10);
   if (inspectRoom && SECTION_IDENTITY[inspectRoom]) {

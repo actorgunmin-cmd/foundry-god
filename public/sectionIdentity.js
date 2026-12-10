@@ -223,14 +223,14 @@ export const SECTION_IDENTITY = {
     skills: ['TapNow', 'computer-use', '이미지 비교'],
     skillLine: 'TapNow · 2px 픽셀 검수',
     workHistory: [
-      { title: 'Fable 신발 정밀 검수 (피드백)', status: 'done', pct: 100 },
-      { title: 'Opus AI 국소 패치 (손·신발)', status: 'done', pct: 100 },
-      { title: 'Fable 검수: AI 패치 테스트 3컷', status: 'done', pct: 100 }
+      { title: '시네마 셰이더 정밀 검수 (피드백)', status: 'done', pct: 100 },
+      { title: 'AI 국소 마스크 패치', status: 'done', pct: 100 },
+      { title: 'AI 패치 테스트 3컷 검수', status: 'done', pct: 100 }
     ],
     quips: [
       '2px 어긋남 포착! E컷 재패치 요망 🎯',
-      '손·신발 경계선 픽셀 단위 조준 중 👟',
-      'TapNow 3컷 비교 검수 올클리어! ✓'
+      '마스크 경계선 픽셀 단위 조준 중 ✨',
+      '3컷 비교 검수 올클리어! ✓'
     ],
     sigProp: { id: 'sig_shoe_check', gx: 34, gy: 51 }
   },
@@ -259,8 +259,8 @@ export const SECTION_IDENTITY = {
   },
   12: {
     id: 'z12', num: '⑫', icon: '🎬',
-    name: 'VFX 시사실 "SHOHEI SCREEN"',
-    shortName: 'SHOHEI SCREEN',
+    name: 'VFX 시사실 "CINEMA SCREEN"',
+    shortName: 'CINEMA SCREEN',
     tagline: '영상 결과물을 상영하고 리뷰하는 극장',
     accent: '#C084FC',
     residents: [
@@ -270,9 +270,9 @@ export const SECTION_IDENTITY = {
     skills: ['Higgsfield MCP', 'pptx', 'Google Drive'],
     skillLine: 'Higgsfield MCP · VFX 시사',
     workHistory: [
-      { title: '로토 세 지역 확인 (쇼헤이_1201)', status: 'live', pct: 76 },
+      { title: 'VFX 4K 키잉 & 시네마 패치', status: 'live', pct: 76 },
       { title: 'Scene 10 Sky Battle Artist', status: 'done', pct: 100 },
-      { title: 'Opus G씬 구름 애니메이션', status: 'done', pct: 100 }
+      { title: 'G씬 구름 애니메이션', status: 'done', pct: 100 }
     ],
     quips: [
       '로토 3지역 OK! 시사실 영사기 가동 🎬',

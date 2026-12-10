@@ -275,7 +275,7 @@ const STAIRCASES = [
 // 4 Interactive 3D Dimension Portals (updated for 72x72 landmark positions!)
 const PORTALS_72 = [
   { id: 'space',   gx: 64.5, gy: 55.5, world: 'space',        label: '우주·깃허브 발사', icon: '🚀', col: '#60A5FA' },
-  { id: 'cinema',  gx: 64.5, gy: 6.0,  world: 'higgs_cinema', label: '힉스필드 극장',    icon: '🎬', col: '#F472B6' },
+  { id: 'cinema',  gx: 64.5, gy: 6.0,  world: 'higgs_cinema', label: '시네마 극장',      icon: '🎬', col: '#F472B6' },
   { id: 'core3d',  gx: 47.5, gy: 11.5, world: 'skill_3d',     label: '3D 스킬·1인칭',    icon: '🧊', col: '#38BDF8' },
   { id: 'tesla',   gx: 61.5, gy: 64.5, world: 'tesla',        label: '테슬라 출격',      icon: '🚗', col: '#76B900' }
 ];
@@ -695,7 +695,7 @@ export class IsoWorldEngine {
     const enriched = hasHermes ? list : [
       ...list,
       { id: 'iso-hermes-1', provider: 'hermes', model: 'Hermes Marine', title: '버그 토벌 & 에러 진단 (Hermes)', state: 'working', phase: 'debug_combat', isBusy: true, level: 6, contextPct: 68 },
-      { id: 'iso-fable-1',  provider: 'claude', model: 'Claude Fable 5.2', title: 'Fable 신발 정밀 검수 (피드백)', state: 'working', phase: 'tool_call', isBusy: true, level: 5, contextPct: 54 },
+      { id: 'iso-fable-1',  provider: 'claude', model: 'Claude Opus', title: '시네마 셰이더 정밀 검수', state: 'working', phase: 'tool_call', isBusy: true, level: 5, contextPct: 54 },
       { id: 'iso-astra-1',  provider: 'codex',  model: 'GPT-6.2 Astra', title: 'Astra 166종 마이크로 씬 & blender-walk-review', state: 'working', phase: 'ship_deploy', isBusy: true, level: 5, contextPct: 61 }
     ];
 
@@ -948,11 +948,13 @@ export class IsoWorldEngine {
       });
       this.minimap.render(ctx, cw, ch, dpr, this.cam, this.actors, this.jensen, t);
       if (this.celebrationTimer > 0) {
-        const cy = Math.round(ch * 0.42), bh = Math.round(46 * dpr);
-        ctx.fillStyle = 'rgba(219, 39, 119, 0.94)'; ctx.fillRect(0, cy - bh / 2, cw, bh);
-        ctx.fillStyle = '#FEF08A'; ctx.fillRect(0, cy - bh / 2, cw, Math.round(3 * dpr)); ctx.fillRect(0, cy + bh / 2 - Math.round(3 * dpr), cw, Math.round(3 * dpr));
-        ctx.font = `bold ${Math.round(18 * dpr)}px "Pretendard", sans-serif`; ctx.textAlign = 'center'; ctx.fillStyle = '#FFFFFF';
-        ctx.fillText(`🎉  ${this.celebrationTitle}  🎉`, cw / 2, cy + Math.round(6 * dpr)); ctx.textAlign = 'left';
+        const cy = Math.round(ch * 0.42), bh = Math.round(44 * dpr);
+        const bw = Math.min(cw - Math.round(40 * dpr), Math.round(520 * dpr)), bx = Math.round((cw - bw) / 2);
+        ctx.fillStyle = 'rgba(9, 13, 21, 0.94)'; ctx.fillRect(bx, cy - bh / 2, bw, bh);
+        ctx.fillStyle = '#d4a853'; ctx.fillRect(bx, cy - bh / 2, bw, Math.round(2.5 * dpr)); ctx.fillRect(bx, cy + bh / 2 - Math.round(2.5 * dpr), bw, Math.round(2.5 * dpr));
+        ctx.fillRect(bx, cy - bh / 2, Math.round(3 * dpr), bh); ctx.fillRect(bx + bw - Math.round(3 * dpr), cy - bh / 2, Math.round(3 * dpr), bh);
+        ctx.font = `800 ${Math.round(16 * dpr)}px "Pretendard", sans-serif`; ctx.textAlign = 'center'; ctx.fillStyle = '#fef3c7';
+        ctx.fillText(`✦  ${this.celebrationTitle}  ✦`, cw / 2, cy + Math.round(5.5 * dpr)); ctx.textAlign = 'left';
       }
       if (cw >= 520 * dpr) {
         const barH = Math.round(20 * dpr), barY = ch - barH - Math.round(6 * dpr);
@@ -1209,7 +1211,7 @@ export class IsoWorldEngine {
     let shownBubbles = 0;
     const maxBubbles = z <= 0.55 ? 0 : 4; // Opus §3-3.3: max 4 simultaneous speech bubbles, 0 in 50% overview!
     const jShow = this.jensen.quipTimer > 0 && this.jensen.quip && (++shownBubbles <= maxBubbles);
-    pushChar(this.jensen.gx, this.jensen.gy, this.jensen.z, 'jensen', 'CEO 젠슨황', 99, this.jensen.quip, jShow ? this.jensen.quipTimer : 0, Math.hypot(this.jensen.tx - this.jensen.gx, this.jensen.ty - this.jensen.gy) > 0.2, false, 2, false);
+    pushChar(this.jensen.gx, this.jensen.gy, this.jensen.z, 'jensen', '파운드리 치프', 99, this.jensen.quip, jShow ? this.jensen.quipTimer : 0, Math.hypot(this.jensen.tx - this.jensen.gx, this.jensen.ty - this.jensen.gy) > 0.2, false, 2, false);
     for (const ent of this.actors.values()) {
       const prov = ent.data?.provider || 'gemini';
       const mdl = String(ent.data?.model || '');
@@ -1479,19 +1481,23 @@ export class IsoWorldEngine {
     // 11. Interactive 200x200 Isometric Corner Minimap (Opus §5!)
     this.minimap.render(ctx, cw, ch, dpr, this.cam, this.actors, this.jensen, t);
 
-    // 12. Big Center QUEST CLEAR Celebration Banner
+    // 12. Studio Obsidian-Brass QUEST CLEAR Celebration Plaque
     if (this.celebrationTimer > 0) {
       const cy = Math.round(ch * 0.42);
-      const bh = Math.round(46 * dpr);
-      ctx.fillStyle = 'rgba(219, 39, 119, 0.94)';
-      ctx.fillRect(0, cy - bh / 2, cw, bh);
-      ctx.fillStyle = '#FEF08A';
-      ctx.fillRect(0, cy - bh / 2, cw, Math.round(3 * dpr));
-      ctx.fillRect(0, cy + bh / 2 - Math.round(3 * dpr), cw, Math.round(3 * dpr));
-      ctx.font = `bold ${Math.round(18 * dpr)}px "Pretendard", sans-serif`;
+      const bh = Math.round(44 * dpr);
+      const bw = Math.min(cw - Math.round(40 * dpr), Math.round(520 * dpr));
+      const bx = Math.round((cw - bw) / 2);
+      ctx.fillStyle = 'rgba(9, 13, 21, 0.94)';
+      ctx.fillRect(bx, cy - bh / 2, bw, bh);
+      ctx.fillStyle = '#d4a853';
+      ctx.fillRect(bx, cy - bh / 2, bw, Math.round(2.5 * dpr));
+      ctx.fillRect(bx, cy + bh / 2 - Math.round(2.5 * dpr), bw, Math.round(2.5 * dpr));
+      ctx.fillRect(bx, cy - bh / 2, Math.round(3 * dpr), bh);
+      ctx.fillRect(bx + bw - Math.round(3 * dpr), cy - bh / 2, Math.round(3 * dpr), bh);
+      ctx.font = `800 ${Math.round(16 * dpr)}px "Pretendard", sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(`🎉  ${this.celebrationTitle}  🎉`, cw / 2, cy + Math.round(6 * dpr));
+      ctx.fillStyle = '#fef3c7';
+      ctx.fillText(`✦  ${this.celebrationTitle}  ✦`, cw / 2, cy + Math.round(5.5 * dpr));
       ctx.textAlign = 'left';
     }
 

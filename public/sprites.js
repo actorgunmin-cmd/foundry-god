@@ -53,7 +53,7 @@ export const BRAND_THEMES = {
   jensen: {
     key: 'jensen',
     name: 'JENSEN',
-    koName: '젠슨 황',
+    koName: '파운드리 치프',
     glyph: '👑',
     primary: '#76B900',
     light: '#BEF264',
@@ -421,8 +421,23 @@ export async function loadAllAssets() {
     return img;
   };
 
-  // Load furniture + floors + pets in parallel
+  // Load wardrobe character parts FIRST/IN PARALLEL with furniture, floors & pets so characters NEVER render as fallback blocks!
   const tasks = [];
+  const wardrobePaths = new Set(['props/paper.png']);
+  for (const recipes of Object.values(PROVIDER_RECIPES)) {
+    for (const r of recipes) {
+      const eyeBase = r.eyes === 'lashes' ? 'lashes' : 'plain';
+      wardrobePaths.add(`eyes/${eyeBase}/whites.png`);
+      wardrobePaths.add(`eyes/${eyeBase}/iris.both.png`);
+      wardrobePaths.add(`eyes/${r.eyes}/lashes.png`);
+      for (const k of ['body', 'shoes', 'pants', 'top', 'lanyard', 'jacket', 'hair', 'earrings', 'shades', 'hat']) {
+        if (r[k]) wardrobePaths.add(r[k]);
+      }
+    }
+  }
+  for (const rel of wardrobePaths) {
+    tasks.push(loadWardrobePart(rel));
+  }
   for (const [k, rel] of Object.entries(FURNITURE_FILES)) {
     tasks.push(loadImage(`/assets/${rel}`).then((img) => { furniture[k] = img; }));
   }
@@ -437,21 +452,6 @@ export async function loadAllAssets() {
     );
   }
   await Promise.all(tasks);
-
-  // Preload paper prop + ALL unique wardrobe PNGs in parallel (10x faster on mobile & tunnels!)
-  const wardrobePaths = new Set(['props/paper.png']);
-  for (const recipes of Object.values(PROVIDER_RECIPES)) {
-    for (const r of recipes) {
-      const eyeBase = r.eyes === 'lashes' ? 'lashes' : 'plain';
-      wardrobePaths.add(`eyes/${eyeBase}/whites.png`);
-      wardrobePaths.add(`eyes/${eyeBase}/iris.both.png`);
-      wardrobePaths.add(`eyes/${r.eyes}/lashes.png`);
-      for (const k of ['body', 'shoes', 'pants', 'top', 'lanyard', 'jacket', 'hair', 'earrings', 'shades', 'hat']) {
-        if (r[k]) wardrobePaths.add(r[k]);
-      }
-    }
-  }
-  await Promise.all([...wardrobePaths].map((rel) => loadWardrobePart(rel)));
   const paperProp = wardrobeCache.get('props/paper.png') || null;
 
   // Composite 3 signature character sheets per provider + Boss Jensen Huang + Hermes Space Marine!

@@ -6,26 +6,27 @@
 // visit the restroom, chill on sofas, and react to live weather/events!
 
 import { BRAND_THEMES } from './sprites.js';
+import { drawHudPlaque, drawHudChip } from './hud9slice.js';
 
 const W = 448;
 const H = 272;
 
-// Floor vertical geometry (3 crisp stories + rooftop!)
+// Floor vertical geometry (3 crisp stories fitted cleanly above the dedicated bottom HUD rail!)
 const FLOORS = [
   {
     num: 3, key: 'claude', name: '3F 클로드', sub: 'CLAUDE FLOOR',
-    yTop: 46, yBot: 112, floorY: 106,
-    wall1: '#231411', wall2: '#1A0F0D', accent: '#E07850', light: '#F9B896'
+    yTop: 42, yBot: 108, floorY: 102,
+    wall1: '#422820', wall2: '#2e1b15', accent: '#E07850', light: '#FDE0C8'
   },
   {
     num: 2, key: 'codex', name: '2F 코덱스', sub: 'CODEX FLOOR',
-    yTop: 116, yBot: 182, floorY: 176,
-    wall1: '#0D211B', wall2: '#091813', accent: '#10B981', light: '#6EE7B7'
+    yTop: 110, yBot: 176, floorY: 170,
+    wall1: '#1a3b30', wall2: '#112921', accent: '#10B981', light: '#A7F3D0'
   },
   {
     num: 1, key: 'gpt', name: '1F 지피티', sub: 'GPT · GEMINI FLOOR',
-    yTop: 186, yBot: 252, floorY: 246,
-    wall1: '#101B2E', wall2: '#0B1322', accent: '#4F9EFF', light: '#9ED0FF'
+    yTop: 178, yBot: 244, floorY: 238,
+    wall1: '#1d3254', wall2: '#13223b', accent: '#4F9EFF', light: '#BFDBFE'
   }
 ];
 
@@ -83,7 +84,7 @@ function initResidents() {
     { id: 't-gp-2', provider: 'gemini', name: '지피티 2호', floor: 1, zone: 'smoking',  x: 394, homeX: 134 },
     { id: 't-gp-3', provider: 'gemini', name: '제미나이',   floor: 1, zone: 'lounge',   x: 212, homeX: 98 },
     // CEO Jensen patrolling ALL 3 floors!
-    { id: 't-jn-0', provider: 'jensen', name: 'CEO 젠슨황', floor: 2, zone: 'elevator', x: 277, homeX: 205 }
+    { id: 't-jn-0', provider: 'jensen', name: '파운드리 치프', floor: 2, zone: 'elevator', x: 277, homeX: 205 }
   ];
   towerState.residents = specs.map((s, idx) => ({
     ...s,
@@ -224,7 +225,7 @@ function drawResidentSprite(ctx, assets, r, x, floorY, time) {
   const sheets = assets?.characters?.[r.provider];
   const sprite = sheets?.length ? sheets[0] : null;
   const moving = Math.abs(r.targetX - r.x) > 2;
-  const col = moving ? [0, 1, 2, 1][Math.floor(time * 7) % 4] : (r.zone === 'work' ? 3 + (Math.floor(time * 5) % 2) : 1);
+  const col = moving ? [0, 1, 2, 1][(((Math.floor(time * 7) || 0) % 4) + 4) % 4] : (r.zone === 'work' ? 3 + ((((Math.floor(time * 5) || 0) % 2) + 2) % 2) : 1);
   const drawX = Math.round(x - 8);
   const drawY = Math.round(floorY - 26);
 
@@ -259,58 +260,43 @@ export function renderTowerCutaway(ctx, w, h, time, assets, agent, showHud = tru
   ctx.save();
   ctx.imageSmoothingEnabled = false;
 
-  // ── 1. Midnight Cyberpunk City Sky Backdrop ──
+  // ── 1. Warm Twilight City Sky Backdrop (brighter indigo-amber horizon, zero flat black!) ──
   const sky = ctx.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0, '#040814');
-  sky.addColorStop(0.55, '#0D172A');
-  sky.addColorStop(1, '#080C12');
+  sky.addColorStop(0, '#0f1b36');
+  sky.addColorStop(0.45, '#1d2d4e');
+  sky.addColorStop(1, '#121928');
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, w, h);
 
-  // Twinkling stars
-  for (let i = 0; i < 32; i++) {
+  // Twinkling twilight stars
+  for (let i = 0; i < 36; i++) {
     const sx = (i * 41.7) % w;
-    const sy = 4 + ((i * 17.3) % 38);
-    ctx.fillStyle = `rgba(226, 232, 240, ${0.25 + 0.55 * Math.abs(Math.sin(time * 2 + i))})`;
+    const sy = 3 + ((i * 17.3) % 34);
+    ctx.fillStyle = `rgba(254, 243, 199, ${0.28 + 0.58 * Math.abs(Math.sin(time * 2 + i))})`;
     ctx.fillRect(sx, sy, 1.5, 1.5);
   }
 
-  // ── 2. Rooftop: Glowing "FOUNDRY 3F TOWER" Neon Sign + Spinning RTX Cooling Fans! ──
-  ctx.fillStyle = '#141E28';
-  ctx.fillRect(14, 38, w - 28, 8);
-  ctx.fillStyle = '#76B900';
-  ctx.fillRect(14, 38, w - 28, 2);
+  // ── 2. Rooftop Cornice + Sleek Twin Radio Spires & Illuminated Brass Marquee (removed 3 meaningless grey boxes!) ──
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(14, 34, w - 28, 7);
+  ctx.fillStyle = '#d4a853';
+  ctx.fillRect(14, 34, w - 28, 2);
 
-  // Rooftop giant twin cooling units
-  for (const fx of [54, 124, 326]) {
-    ctx.fillStyle = '#1E293B';
-    ctx.fillRect(fx, 22, 32, 16);
-    ctx.strokeStyle = '#334155';
-    ctx.strokeRect(fx + 0.5, 22.5, 31, 15);
-    // Spinning exhaust bars
-    const phase = Math.floor(time * 12) % 4;
-    ctx.fillStyle = '#76B900';
-    ctx.fillRect(fx + 4 + phase * 6, 26, 5, 8);
+  // Sleek illuminated rooftop radio spires with blinking warm beacons
+  for (const ax of [62, w - 62]) {
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(ax - 4, 26, 8, 8);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(ax - 1, 10, 2, 16);
+    ctx.fillRect(ax - 5, 16, 10, 1.5);
+    ctx.fillStyle = Math.floor(time * 2.5) % 2 === 0 ? '#facc15' : '#f97316';
+    ctx.fillRect(ax - 1.5, 8, 3, 3);
   }
 
-  // Rooftop Neon Sign
-  ctx.fillStyle = '#07100A';
-  ctx.fillRect(172, 14, 134, 20);
-  ctx.strokeStyle = '#76B900';
-  ctx.lineWidth = 1.4;
-  ctx.strokeRect(172.5, 14.5, 133, 19);
-  ctx.fillStyle = '#BEF264';
-  ctx.font = 'bold 6.5px "Press Start 2P", monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText('FOUNDRY 3F TOWER', 239, 27);
-  ctx.textAlign = 'left';
-
-  // ── 3. Outer Steel Building Shell ──
-  ctx.fillStyle = '#0B1117';
-  ctx.fillRect(14, 44, w - 28, 212);
-  ctx.strokeStyle = '#334155';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(14, 44, w - 28, 212);
+  drawHudChip(ctx, 152, 10, 144, 21, '✦ FOUNDRY 3F TOWER ✦', {
+    corner: 6, align: 'center', color: '#fde68a', font: 'bold 6.5px "Press Start 2P", monospace'
+  });
+  drawHudPlaque(ctx, 12, 39, w - 24, 209, { corner: 8 });
 
   // ── 4. Render All 3 Distinct Floors (3F 클로드 / 2F 코덱스 / 1F 지피티) ──
   for (const fl of FLOORS) {
@@ -342,132 +328,131 @@ export function renderTowerCutaway(ctx, w, h, time, assets, agent, showHud = tru
 
     // ── ZONE A: 작업실 (Work Studio — Left x: 18..176) ──
     // Floor Name Signboard on Left Wall!
-    ctx.fillStyle = 'rgba(5, 8, 12, 0.9)';
-    ctx.fillRect(20, fl.yTop + 3, 76, 13);
-    ctx.strokeStyle = fl.accent;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(20.5, fl.yTop + 3.5, 75, 12);
-    ctx.fillStyle = fl.light;
-    ctx.font = 'bold 7px "Pretendard", "Malgun Gothic", sans-serif';
-    ctx.fillText(fl.name, 25, fl.yTop + 12);
+    drawHudChip(ctx, 20, fl.yTop + 3, 76, 13, fl.name, {
+      corner: 3, accent: fl.accent, color: fl.light, font: 'bold 6.5px Pretendard, sans-serif', shadow: false
+    });
 
     ctx.fillStyle = '#94A3B8';
     ctx.font = '600 5.5px "Pretendard", sans-serif';
     ctx.fillText('💻 작업실', 102, fl.yTop + 11);
 
-    // 3 Dual-Monitor GPU Workstations on each floor!
+    // Warm recessed ceiling light pools across Work Studio & Lounge!
+    for (const lx of [58, 128, 216]) {
+      const lg = ctx.createRadialGradient(lx, fl.yTop + 6, 2, lx, fl.yTop + 26, 46);
+      lg.addColorStop(0, 'rgba(254, 243, 199, 0.22)');
+      lg.addColorStop(1, 'rgba(254, 243, 199, 0)');
+      ctx.fillStyle = lg;
+      ctx.fillRect(lx - 46, fl.yTop, 92, fh - 4);
+    }
+
+    // 3 Textured Oak-and-Steel Dual-Monitor Workstations on each floor!
     for (let d = 0; d < 3; d++) {
       const dx = 28 + d * 48;
       const dy = fl.floorY - 14;
-      // Desk
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(dx, dy + 4, 34, 10);
-      ctx.fillStyle = '#475569';
-      ctx.fillRect(dx, dy + 4, 34, 2);
+      // Desk shadow + steel legs + warm oak tabletop
+      ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(dx - 1, fl.floorY - 2, 36, 2);
+      ctx.fillStyle = '#1e293b'; ctx.fillRect(dx + 2, dy + 6, 3, 8); ctx.fillRect(dx + 29, dy + 6, 3, 8);
+      ctx.fillStyle = '#785032'; ctx.fillRect(dx, dy + 4, 34, 4);
+      ctx.fillStyle = '#a06f48'; ctx.fillRect(dx, dy + 4, 34, 1.5);
+      // Keyboard + warm coffee mug
+      ctx.fillStyle = '#0f172a'; ctx.fillRect(dx + 9, dy + 4, 12, 2);
+      ctx.fillStyle = '#fef3c7'; ctx.fillRect(dx + 26, dy + 2, 3, 3);
       // Glowing monitor
-      ctx.fillStyle = '#090D16';
-      ctx.fillRect(dx + 6, dy - 7, 22, 11);
-      ctx.strokeStyle = fl.accent;
-      ctx.strokeRect(dx + 6.5, dy - 6.5, 21, 10);
-      // Animated code bars on screen
+      drawHudPlaque(ctx, dx + 6, dy - 7, 22, 11, { corner: 3, shadow: false });
       const barShift = Math.floor(time * 5 + d) % 3;
       ctx.fillStyle = fl.light;
       ctx.fillRect(dx + 9, dy - 4, 10 + barShift * 2, 1.5);
-      ctx.fillStyle = '#76B900';
+      ctx.fillStyle = '#fde68a';
       ctx.fillRect(dx + 9, dy - 1, 14 - barShift * 2, 1.5);
     }
 
     // ── ZONE B: 휴게실 (Lounge — x: 180..258) ──
-    ctx.fillStyle = '#94A3B8';
+    ctx.fillStyle = '#e2e8f0';
     ctx.font = '600 5.5px "Pretendard", sans-serif';
     ctx.fillText('🛋️ 휴게실', 184, fl.yTop + 11);
-    // Cozy Pixel Sofa + Coffee Machine / Arcade!
-    ctx.fillStyle = fl.num === 3 ? '#7C2D12' : fl.num === 2 ? '#065F46' : '#1E3A8A';
-    ctx.fillRect(186, fl.floorY - 13, 36, 13);
+    // Cozy Tufted Pixel Sofa (backrest, armrests, cushions) + Espresso Bar!
+    ctx.fillStyle = fl.num === 3 ? '#9a3412' : fl.num === 2 ? '#047857' : '#1d4ed8';
+    ctx.fillRect(184, fl.floorY - 15, 38, 15);
     ctx.fillStyle = fl.accent;
-    ctx.fillRect(188, fl.floorY - 8, 32, 3);
-    // Vending / Espresso Machine
-    ctx.fillStyle = '#1E293B';
-    ctx.fillRect(230, fl.floorY - 26, 20, 26);
-    ctx.fillStyle = '#38BDF8';
-    ctx.fillRect(233, fl.floorY - 23, 14, 10);
-    ctx.fillStyle = '#FACC15';
-    ctx.fillRect(235, fl.floorY - 10, 4, 4);
+    ctx.fillRect(187, fl.floorY - 12, 15, 6);
+    ctx.fillRect(204, fl.floorY - 12, 15, 6);
+    ctx.fillStyle = '#1e293b'; ctx.fillRect(184, fl.floorY - 3, 38, 3);
+    // Illuminated Espresso & Vending Machine
+    ctx.fillStyle = '#243044'; ctx.fillRect(230, fl.floorY - 26, 22, 26);
+    ctx.fillStyle = '#475569'; ctx.fillRect(230, fl.floorY - 26, 22, 2);
+    ctx.fillStyle = '#38BDF8'; ctx.fillRect(233, fl.floorY - 22, 16, 10);
+    ctx.fillStyle = '#E0F2FE'; ctx.fillRect(235, fl.floorY - 20, 4, 6);
+    ctx.fillStyle = '#FACC15'; ctx.fillRect(235, fl.floorY - 9, 5, 4);
 
     // ── ZONE D: 화장실 (Restroom 🚻 — x: 296..362) ──
-    // Clean blue-white bathroom tile backsplash!
-    ctx.fillStyle = '#132433';
+    // Bright Spa-Tile Restroom Backsplash!
+    ctx.fillStyle = '#20384e';
     ctx.fillRect(296, fl.yTop + 14, 65, fh - 20);
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.18)';
     for (let tx = 296; tx < 361; tx += 8) {
       ctx.beginPath(); ctx.moveTo(tx, fl.yTop + 14); ctx.lineTo(tx, fl.floorY); ctx.stroke();
     }
-    ctx.fillStyle = '#7DD3FC';
+    ctx.fillStyle = '#BAE6FD';
     ctx.font = '600 5.5px "Pretendard", sans-serif';
     ctx.fillText('🚻 화장실', 300, fl.yTop + 11);
 
-    // 2 Pixel Restroom Stalls + Sink & Mirror!
+    // 2 Panelled Wood Restroom Stalls + Glowing Vanity Mirror & Porcelain Sink!
     for (let st = 0; st < 2; st++) {
       const sx = 300 + st * 20;
-      ctx.fillStyle = '#475569';
-      ctx.fillRect(sx, fl.floorY - 26, 16, 26);
-      ctx.fillStyle = '#64748B';
-      ctx.fillRect(sx + 2, fl.floorY - 24, 12, 22);
-      // Occupied red/green lock dot!
+      ctx.fillStyle = '#334155'; ctx.fillRect(sx, fl.floorY - 26, 16, 26);
+      ctx.fillStyle = '#6b5340'; ctx.fillRect(sx + 2, fl.floorY - 24, 12, 22);
+      ctx.fillStyle = '#856952'; ctx.fillRect(sx + 3, fl.floorY - 22, 10, 9);
       const occupied = towerState.residents.some((r) => r.floor === fl.num && r.zone === 'restroom');
-      ctx.fillStyle = occupied && st === 0 ? '#EF4444' : '#4ADE80';
+      ctx.fillStyle = occupied && st === 0 ? '#EF4444' : '#38BDF8';
       ctx.fillRect(sx + 11, fl.floorY - 15, 2, 2);
     }
-    // Sink + mirror
-    ctx.fillStyle = '#93C5FD';
-    ctx.fillRect(343, fl.floorY - 24, 14, 10);
-    ctx.fillStyle = '#E2E8F0';
-    ctx.fillRect(344, fl.floorY - 11, 12, 4);
+    // Illuminated mirror + porcelain basin
+    ctx.fillStyle = '#FDE68A'; ctx.fillRect(344, fl.floorY - 26, 12, 2);
+    ctx.fillStyle = '#BAE6FD'; ctx.fillRect(343, fl.floorY - 24, 14, 11);
+    ctx.fillStyle = '#FFFFFF'; ctx.fillRect(345, fl.floorY - 22, 3, 6);
+    ctx.fillStyle = '#F1F5F9'; ctx.fillRect(344, fl.floorY - 11, 12, 4);
 
     // ── ZONE E: 흡연장 (Smoking Balcony 🚬 — x: 366..432) ──
-    // Semi-outdoor night balcony tint + glass railing + ashtray bin!
-    ctx.fillStyle = 'rgba(4, 8, 18, 0.72)';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.56)';
     ctx.fillRect(366, fl.yTop, 65, fh - 6);
-    // Warm streetlamp glow overhead
-    const lamp = ctx.createRadialGradient(398, fl.yTop + 14, 2, 398, fl.yTop + 26, 32);
-    lamp.addColorStop(0, 'rgba(251, 191, 36, 0.28)');
+    const lamp = ctx.createRadialGradient(398, fl.yTop + 14, 2, 398, fl.yTop + 26, 36);
+    lamp.addColorStop(0, 'rgba(253, 224, 138, 0.36)');
     lamp.addColorStop(1, 'rgba(251, 191, 36, 0)');
     ctx.fillStyle = lamp;
     ctx.fillRect(366, fl.yTop, 65, fh - 6);
 
-    ctx.fillStyle = '#FDBA74';
+    ctx.fillStyle = '#FDE68A';
     ctx.font = '600 5.5px "Pretendard", sans-serif';
     ctx.fillText('🚬 흡연장', 371, fl.yTop + 11);
 
-    // Outdoor glass railing + standing ashtray pillar!
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.6)';
-    ctx.strokeRect(368, fl.floorY - 14, 60, 14);
+    // Brass-trimmed glass railing + standing ashtray pillar!
+    ctx.fillStyle = '#d4a853';
+    ctx.fillRect(368, fl.floorY - 14, 60, 2);
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.16)';
+    ctx.fillRect(368, fl.floorY - 12, 60, 10);
+    ctx.fillStyle = '#94a3b8';
+    for (const postX of [369, 387, 405, 425]) ctx.fillRect(postX, fl.floorY - 12, 2, 12);
     ctx.fillStyle = '#64748B';
-    ctx.fillRect(414, fl.floorY - 15, 7, 15); // Ashtray stand
+    ctx.fillRect(414, fl.floorY - 15, 7, 15);
     ctx.fillStyle = '#EF4444';
-    ctx.fillRect(416, fl.floorY - 16, 3, 2);  // Glowing ember in ashtray!
+    ctx.fillRect(416, fl.floorY - 16, 3, 2);
   }
 
-  // ── 5. ZONE C: Central NVIDIA Glass Elevator Shaft (x: 262..292, spanning all 3 floors!) ──
-  ctx.fillStyle = '#070E14';
-  ctx.fillRect(262, 46, 29, 206);
-  // Elevator cables
-  ctx.strokeStyle = '#475569';
+  // ── 5. ZONE C: Central Glass Elevator Shaft (x: 262..292, spanning all 3 floors!) ──
+  ctx.fillStyle = '#0c1626';
+  ctx.fillRect(262, 42, 29, 200);
+  ctx.strokeStyle = '#64748b';
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(271, 46); ctx.lineTo(271, towerState.elevatorY - 30);
-  ctx.moveTo(282, 46); ctx.lineTo(282, towerState.elevatorY - 30);
+  ctx.moveTo(271, 42); ctx.lineTo(271, towerState.elevatorY - 30);
+  ctx.moveTo(282, 42); ctx.lineTo(282, towerState.elevatorY - 30);
   ctx.stroke();
 
   // Animated Glass Elevator Car!
   const ey = Math.round(towerState.elevatorY - 30);
-  ctx.fillStyle = 'rgba(118, 185, 0, 0.22)';
-  ctx.fillRect(264, ey, 25, 30);
-  ctx.strokeStyle = '#76B900';
-  ctx.lineWidth = 1.4;
-  ctx.strokeRect(264.5, ey + 0.5, 24, 29);
-  ctx.fillStyle = '#BEF264';
-  ctx.fillRect(266, ey + 2, 21, 2);
+  drawHudPlaque(ctx, 264, ey, 25, 30, { corner: 4, shadow: false });
+  ctx.fillStyle = 'rgba(103, 190, 208, 0.48)';
+  ctx.fillRect(268, ey + 6, 17, 19);
 
   // ── 6. Render All Autonomous Residents & Speech Bubbles! ──
   for (const r of towerState.residents) {
@@ -475,20 +460,15 @@ export function renderTowerCutaway(ctx, w, h, time, assets, agent, showHud = tru
     const drawY = r.provider === 'jensen' && Math.abs(r.x - 277) < 12 ? towerState.elevatorY : fl.floorY;
     drawResidentSprite(ctx, assets, r, r.x, drawY, time);
 
-    // Compact name + live speech bubble
     if (r.quipTimer > 0 && r.quip) {
       const theme = BRAND_THEMES[r.provider] || BRAND_THEMES.gemini;
       ctx.font = '600 5.5px "Pretendard", sans-serif';
       const tw = Math.ceil(ctx.measureText(r.quip).width);
       const bx = Math.max(18, Math.min(w - tw - 26, Math.round(r.x - tw / 2 - 4)));
-      const by = Math.max(48, Math.round(drawY - 39));
-      ctx.fillStyle = 'rgba(5, 9, 13, 0.92)';
-      ctx.fillRect(bx, by, tw + 8, 10);
-      ctx.strokeStyle = theme.primary;
-      ctx.lineWidth = 0.8;
-      ctx.strokeRect(bx + 0.5, by + 0.5, tw + 7, 9);
-      ctx.fillStyle = '#F8FAFC';
-      ctx.fillText(r.quip, bx + 4, by + 7.5);
+      const by = Math.max(46, Math.round(drawY - 38));
+      drawHudChip(ctx, bx, by, tw + 8, 10, r.quip, {
+        corner: 3, accent: theme.primary, font: '600 5.5px Pretendard, sans-serif', shadow: false
+      });
     }
   }
 
@@ -499,42 +479,24 @@ export function renderTowerCutaway(ctx, w, h, time, assets, agent, showHud = tru
     ctx.fillRect(Math.round(p.x), Math.round(p.y), sz, sz);
   }
 
-  // ── 8. Ground Sidewalk & Interactive Toast / HQ Return Button ──
-  ctx.fillStyle = '#0F172A';
-  ctx.fillRect(0, 256, w, 16);
+  // ── 8. Dedicated Bottom HUD Rail (100% OUTSIDE building frame — ZERO overlap with 1F smoking room!) ──
+  ctx.fillStyle = '#0e1626';
+  ctx.fillRect(0, 249, w, 23);
   ctx.fillStyle = '#334155';
-  ctx.fillRect(0, 256, w, 2);
+  ctx.fillRect(0, 249, w, 1.5);
 
   if (showHud) {
-    // Bottom-left crisp floor & zone legend
-    ctx.fillStyle = 'rgba(6, 10, 14, 0.9)';
-    ctx.fillRect(10, h - 18, 292, 14);
-    ctx.strokeStyle = '#76B900';
-    ctx.strokeRect(10.5, h - 17.5, 291, 13);
-    ctx.fillStyle = '#E2E8F0';
-    ctx.font = 'bold 6px "Pretendard", sans-serif';
-    ctx.fillText('🏢 3F 클로드 · 2F 코덱스 · 1F 지피티 │ 💻작업실 · 🛋️휴게실 · 🚻화장실 · 🚬흡연장 (구역 클릭!)', 15, h - 8.5);
-
-    // Dedicated HQ Return Button (same coordinates as missions.js!)
-    const bx = w - 66, by = h - 46, bw = 56, bh = 16;
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
-    ctx.fillRect(bx, by, bw, bh);
-    ctx.strokeStyle = '#76B900';
-    ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
-    ctx.fillStyle = '#BEF264';
-    ctx.font = 'bold 7px "JetBrains Mono", monospace';
-    ctx.fillText('🏢 HQ 복귀', bx + 7, by + 11);
-
+    drawHudChip(ctx, 10, 253, 354, 15,
+      '🏢 3F 클로드 · 2F 코덱스 · 1F 지피티 │ 💻작업실 · 🛋️휴게실 · 🚻화장실 · 🚬흡연장', {
+        corner: 4, color: '#e2e8f0', font: 'bold 6px Pretendard, sans-serif'
+      });
+    drawHudChip(ctx, w - 72, 253, 62, 15, '🌍 군도 복귀', {
+      corner: 5, align: 'center', color: '#fef3c7', font: 'bold 6px Pretendard, sans-serif'
+    });
     if (towerState.toastTimer > 0) {
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
-      ctx.fillRect(w / 2 - 105, 4, 210, 14);
-      ctx.strokeStyle = '#FACC15';
-      ctx.strokeRect(w / 2 - 105, 4, 210, 14);
-      ctx.fillStyle = '#FEF08A';
-      ctx.font = 'bold 6.5px "Pretendard", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(towerState.toastText, w / 2, 13.5);
-      ctx.textAlign = 'left';
+      drawHudChip(ctx, w / 2 - 105, 4, 210, 14, towerState.toastText, {
+        corner: 4, align: 'center', color: '#fef08a', font: 'bold 6.5px Pretendard, sans-serif'
+      });
     }
   }
 

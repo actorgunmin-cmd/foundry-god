@@ -153,18 +153,18 @@ function buildGpuReactorSprite(frame) {
     ctx.fillRect(x, 28, 2, 1);
   }
 
-  // Glowing green NVLink ring around pedestal top
-  ctx.fillStyle = '#76B900';
+  // Glowing antique-gold & amber core energy ring around pedestal top
+  ctx.fillStyle = '#D4A853';
   ctx.fillRect(7, 19, 34, 2);
-  ctx.fillStyle = '#BEF264';
+  ctx.fillStyle = '#FEF08A';
   const scanX = 8 + ((frame * 4) % 28);
   ctx.fillRect(scanX, 19, 6, 2);
 
-  // Floating 3D Pixel-Art Blackwell GPU Chip Hologram hovering above!
+  // Floating 3D Pixel-Art Quantum Core Hologram hovering above!
   const bob = Math.round(Math.sin(frame * 0.7) * 2);
   const hy = 3 + bob;
-  // Hologram projection cone beams
-  ctx.fillStyle = 'rgba(118, 185, 0, 0.16)';
+  // Warm amber-gold hologram projection cone beams
+  ctx.fillStyle = 'rgba(212, 168, 83, 0.20)';
   ctx.beginPath();
   ctx.moveTo(11, 19);
   ctx.lineTo(14, hy + 11);
@@ -173,15 +173,17 @@ function buildGpuReactorSprite(frame) {
   ctx.closePath();
   ctx.fill();
 
-  // Holographic GPU card body (RTX Founder's Edition silhouette!)
-  ctx.fillStyle = '#18241C';
+  // Machined Obsidian & Brass Holographic GPU Core (ZERO neon green strokeRect!)
+  ctx.fillStyle = '#1e293b';
   ctx.fillRect(11, hy, 26, 12);
-  ctx.strokeStyle = '#76B900';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(11.5, hy + 0.5, 25, 11);
+  ctx.fillStyle = '#d4a853';
+  ctx.fillRect(11, hy, 26, 1);
+  ctx.fillRect(11, hy + 11, 26, 1);
+  ctx.fillRect(11, hy, 1, 12);
+  ctx.fillRect(36, hy, 1, 12);
   // Dual mini holographic fans inside card
-  const fanGlow = frame % 2 === 0 ? '#A3E635' : '#4D7C0F';
-  ctx.fillStyle = '#0D1510';
+  const fanGlow = frame % 2 === 0 ? '#38BDF8' : '#FACC15';
+  ctx.fillStyle = '#0F172A';
   ctx.fillRect(14, hy + 2, 7, 7);
   ctx.fillRect(27, hy + 2, 7, 7);
   ctx.fillStyle = fanGlow;

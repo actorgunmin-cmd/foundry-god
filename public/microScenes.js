@@ -1,4 +1,6 @@
+import { guardedRender } from './renderGuard.js';
 // FOUNDRY GOD · The night shift. No assets, network requests or DOM work at import time.
+import { drawHudPlaque } from './hud9slice.js';
 export const PHASE_META = {
   thinking: { label: '추론', icon: '✦', color: '#d4acff' },
   tool_call: { label: '도구 호출', icon: '⚙', color: '#ffca76' },
@@ -39,7 +41,7 @@ const emblems = {
 // color script, Korean marquee, dialogue, and comma-separated search cues.
 const strips = {
 thinking: `
-precious-token|5|gollum_cave|ring.hold|moss|골룸의 마이 프레셔스 토큰 동굴|마이 프레셔스 토큰...|gollum,골룸,골롬,precious,token ring,토큰 반지
+precious-token|5|gollum_cave|ring.hold|moss|동굴 수호자의 황금 토큰 반지|내 소중한 토큰 반지...|cave,동굴,토큰 반지,precious,token ring
 sorting-hat|4|wizard_hall|hat.pulse|violet|해리 포터와 추론 배정모자|흠… 넌 재귀핀도르!|sorting hat,배정모자,기숙사
 mind-palace|0|noir_detective|lens.sweep|brass|셜록의 월세 밀린 기억 궁전|범인은 전제였어.|sherlock,mind palace,셜록,기억 궁전
 many-futures|2|portal_summon|eye.orbit|cosmic|닥터 스트레인지의 14,000,605번째 견적|딱 한 곳이 무료야.|strange,14000605,닥터 스트레인지,미래
@@ -63,7 +65,7 @@ thread-loom|1|cyber_terminal|spool.spin|violet|실타래 스레드 뜨개방|생
 bridge-toll|3|boss_bridge|coin.spin|brass|회색 마법사의 통행료 딜레마|현자 할인은 없습니까?|통행료,toll,딜레마
 egg-timer|0|ramen_stall|egg.jump|brass|반숙 타이머의 실존 고민|노른자는 아직 미정이야.|반숙,타이머,soft boiled
 paper-crane|1|zen_garden|crane.drift|rose|학 접는 귀납법|천 번째 학도 새일까?|종이학,귀납,induction
-ring-audit|2|gollum_cave|abacus.sweep|brass|골룸의 토큰 가계부|내 반지는 경비 처리야.|가계부,abacus,토큰 예산
+ring-audit|2|gollum_cave|abacus.sweep|brass|동굴 회계사의 토큰 가계부|이 반지는 경비 처리야.|가계부,abacus,토큰 예산
 ghost-book|1|library_candles|book.drift|violet|유령 사서의 묵독 클럽|소리 내면 저자가 깨어나.|묵독,유령 사서,silent reading
 stim-coffee|5|marine_bunker|mug.steam|tide|마린의 디카페인 전술 회의|심박수만 전투 준비 완료.|디카페인,전술 회의,decaf
 launch-window|4|rocket_pad|clock.spin|ice|발사 창문 닦는 천문학자|아, 그 창문 말고?|launch window,발사 창,천문
@@ -1166,8 +1168,8 @@ function overhead(b,s,t,n) {
   }else if(set==='bike_lane'||set==='rocket_pad'){
     rect(0,28,224,78,p.mid);
     for(const v of [32,102])rect(0,v,224,2,p.accent);
-    for(let j=0;j<10;j++)rect(mod(j*32-t*26,256)-14,68,14,2,p.glow);
-    if(set==='rocket_pad'){rim(109,65,29,29,p.glow,2);rect(98,52,4,25,W);rect(118,52,4,25,W);rect(100,63,20,3,W);}
+    for(let j=0;j<10;j++){const lx=mod(j*32-t*26,256)-14;if(set!=='rocket_pad'||Math.abs(lx+7-109)>34)rect(lx,68,14,2,p.glow);}
+    if(set==='rocket_pad'){rim(109,65,29,29,p.glow,2);rect(98,52,4,25,'rgba(226,232,240,0.34)');rect(118,52,4,25,'rgba(226,232,240,0.34)');rect(100,63,20,3,'rgba(226,232,240,0.34)');}
     else {for(const [a,v] of [[32,50],[145,84],[192,50]]){rect(a,v,15,6,p.accent);rect(a+8,v+1,4,4,p.shade);rect(a+14,v,2,2,gold);}}
   }else if(set==='space_orbit'||set==='portal_summon'||set==='matrix_rain'){
     if(set==='matrix_rain')columnsOfRain(b,0,0,224,120,t,n%25);
@@ -1192,15 +1194,15 @@ function overhead(b,s,t,n) {
     else for(const v of [26,85])for(let j=0;j<5;j++){
       const a=22+j*39;rect(a,v,24,13,p.shade);rect(a+1,v+1,22,10,p.mid);stamp(set==='ramen_stall'?'bowl':set==='blacksmith_forge'?'hammer':'disk',a+12,v+10,.9);}
   }
-  // A crown of hair/helmet, two shoulders and moving boots seen straight down.
+  // A crown of hair/helmet, two shoulders and moving boots seen straight down (with grounded contact shadow!).
   const a=t*.66+n%5,hx=x+cos(a)*12,hy=y+sin(a)*7,hat=set==='wizard_hall'||set==='boss_bridge';
   b.ctx.save();b.ctx.translate(round(hx),round(hy));b.ctx.rotate(round((a+1.57)*8)/8);
+  oval(0,4,7,3,'rgba(0,0,0,0.35)');
   rect(-6,4,4,5+round(sin(t*5)),D);rect(2,4,4,5-round(sin(t*5)),D);
   oval(0,0,9,6,p.shade);rect(-9,-2,4,5,p.accent);rect(5,-2,4,5,p.accent);
   oval(0,-2,hat?7:5,hat?6:5,hat?'#aa7b53':p.edge);rect(-3,-5,5,2,hat?gold:p.accent);
   rect(-2,-7,4,1,p.glow);b.ctx.restore();
   feature(b,s,hx+15,hy-3,1.7,t);
-  for(const a of [10,194]){ln(a,13,a+16,13,p.accent);ln(a,13,a,20,p.accent);}
 }
 function cutin(b,s,t,n) {
   const {p,poly,ln,rect,ctx}=b;
@@ -1210,12 +1212,11 @@ function cutin(b,s,t,n) {
     const a=mod(j*13+t*(21+j%4),280)-24,v=15+(j*19)%84, k=8+(j*11)%31;
     ln(a,v,a+k,v-3-k*.24,j%4?p.mist:p.accent,j%6===0?2:1);
   }
-  const id=heroOf[s.archetype],pat=patterns.get('actor/'+id),z=id==='dragon'?4.2:5.2;
-  // Crop the lower body to make the actor's face dominate the upper left.
-  ctx.save();ctx.beginPath();ctx.rect(0,11,153,96);ctx.clip();
-  actor(b,s,id==='dragon'?65:73,19+pat.h*z,z,t,n);ctx.restore();
-  feature(b,s,161,79,3.5,t);rect(0,0,224,11,'#0a0b12');rect(0,108,224,28,'#0a0b12');
-  rect(6,9,35,1,p.accent);rect(181,109,35,1,p.accent);
+  const id=heroOf[s.archetype],pat=patterns.get('actor/'+id),z=id==='dragon'?2.0:2.2;
+  // Crisp well-proportioned close-up (zero giant pixel blobs, ring cleanly beside hero instead of covering face!)
+  ctx.save();ctx.beginPath();ctx.rect(0,0,152,136);ctx.clip();
+  actor(b,s,id==='dragon'?58:62,40+pat.h*z,z,t,n);ctx.restore();
+  feature(b,s,168,78,2.1,t);
 }
 const shots={isometric:iso,side_scroller:sideShot,first_person:pov,low_angle:low,birds_eye:overhead,letterbox_cutin:cutin};
 const artInfo=new WeakMap(), stages=new WeakMap(), hudLayouts=new WeakMap();
@@ -1229,29 +1230,24 @@ function fitLines(ctx,str,max) {
     if(ch!==' '||line)line+=ch;}
   if(line)lines.push(line);return lines;
 }
-function badge(ctx,w,h,s,p) {
+function badge(ctx,w,h,s,p,opts=null) {
   // Lay out in actual destination pixels. Measuring only on resize/scene switch
   // avoids a font-measurement loop in the animation, especially in multi-agent PiP.
   let layout=hudLayouts.get(ctx);
   if(!layout||layout.w!==w||layout.h!==h||layout.s!==s){
-    const tiny=w<200, fs=tiny?Math.max(7,Math.min(9,round(w/18))):Math.max(9,Math.min(18,round(w/32)));
+    const tiny=w<200, fs=tiny?Math.max(7,Math.min(9,round(w/18))):Math.max(8,Math.min(11,round(w/44)));
     const row=fs+3,pad=tiny?3:5,margin=tiny?3:6,meta=PHASE_META[s.phase],shot=CAMERA_ANGLES[s.angle];
     const tag=tiny?shot.short:shot.short+' '+shot.label, title=meta.icon+' '+s.title, f=font(fs);
     ctx.font=f;const tagW=Math.ceil(ctx.measureText(tag).width)+pad*2;
     const lines=fitLines(ctx,title,Math.max(16,w-margin*2-tagW-pad*3));
     const tw=Math.ceil(Math.max(...lines.map(v=>ctx.measureText(v).width),0));
-    const quoteSize=tiny?fs:Math.max(10,fs), fq=font(quoteSize,600);ctx.font=fq;
-    const quoteLines=fitLines(ctx,s.quip,Math.max(32,w*(tiny?.82:.67)-pad*2));
-    const qw=Math.ceil(Math.max(...quoteLines.map(v=>ctx.measureText(v).width),0))+pad*2+2;
+    const quoteSize=tiny?fs:Math.max(8,Math.min(10,fs)), fq=font(quoteSize,600);ctx.font=fq;
+    const quoteLines=fitLines(ctx,s.quip,Math.max(32,w*(tiny?.72:.44)-pad*2));
+    const qw=Math.ceil(Math.max(...quoteLines.map(v=>ctx.measureText(v).width),0))+pad*2+4;
     layout={w,h,s,f,fq,row,fs,quoteSize,pad,margin,tagW,lines,tw,tag,quoteLines,qw};hudLayouts.set(ctx,layout);
   }
   const {f,fq,row,fs,quoteSize,pad,margin,tagW,lines,tw,tag,quoteLines,qw}=layout;
-  const barH=row*lines.length+pad, y=h-margin-barH;
-  const barW=Math.min(w-margin*2, tagW+tw+pad*3);
-  ctx.textBaseline='top';ctx.textAlign='left';ctx.font=f;
-  ctx.fillStyle='#0c0e18';ctx.fillRect(margin,y,barW,barH);
-  ctx.fillStyle=p.accent;ctx.fillRect(margin,y,tagW,barH);
-  ctx.fillStyle='#131321';ctx.fillText(tag,margin+pad,y+round((barH-fs)/2)-1);
+  const tiny=w<200; // must live outside the cache branch (used below on every frame)
   const ellip = (txt, maxW) => {
     if (ctx.measureText(txt).width <= maxW) return txt;
     let lo = 0, hi = txt.length;
@@ -1262,21 +1258,39 @@ function badge(ctx,w,h,s,p) {
     }
     return lo > 0 ? txt.slice(0, lo).trimEnd() + '…' : '…';
   };
-  ctx.fillStyle=W;lines.forEach((v,i)=>ctx.fillText(ellip(v,Math.max(16,barW-tagW-pad*2)),margin+tagW+pad,y+pad/2+i*row));
-  const safeQw=Math.min(w-margin*2, qw);
-  const qh=quoteLines.length*(quoteSize+2)+pad*2, qx=Math.max(margin, w-margin-safeQw);
-  const qy=s.angle==='letterbox_cutin'?Math.max(margin,y-qh-2):margin;
-  ctx.fillStyle=D;ctx.fillRect(qx+1,qy+2,safeQw,qh);ctx.fillRect(qx+pad+2,qy+qh,4,4);
-  ctx.fillStyle='#fff1d6';ctx.fillRect(qx,qy,safeQw,qh);ctx.fillRect(qx+pad+2,qy+qh-1,3,3);
-  ctx.fillStyle=p.accent;ctx.fillRect(qx,qy,2,qh);ctx.fillStyle='#232034';ctx.font=fq;
-  quoteLines.forEach((v,i)=>ctx.fillText(ellip(v,Math.max(16,safeQw-pad*2-2)),qx+pad+1,qy+pad-1+i*(quoteSize+2)));
+  ctx.textBaseline='top';ctx.textAlign='left';
+  if (!opts?.hideTitleBar) {
+    const barH=row*lines.length+pad+2, y=h-margin-barH;
+    const barW=Math.min(w-margin*2-(tiny?0:136), tagW+tw+pad*3+6);
+    ctx.font=f;
+    drawHudPlaque(ctx, margin-2, y-2, barW+4, barH+4, { corner: tiny ? 4 : 6 });
+    ctx.fillStyle='rgba(212,168,83,0.22)';ctx.fillRect(margin+2,y+2,tagW-2,barH-4);
+    ctx.fillStyle='#fde68a';ctx.fillText(tag,margin+pad,y+round((barH-fs)/2)-1);
+    ctx.fillStyle=W;lines.forEach((v,i)=>ctx.fillText(ellip(v,Math.max(16,barW-tagW-pad*2)),margin+tagW+pad,y+pad/2+1+i*row));
+  }
+  // Compact dialogue bubble cleanly pinned to upper-right (NEVER duplicates title or overlaps bottom artwork!)
+  if (!opts?.hideQuote) {
+    const maxRightW = Math.max(40, w - (tiny ? margin * 2 : 254));
+    const safeQw=Math.min(maxRightW, qw);
+    const qh=quoteLines.length*(quoteSize+2)+pad*2, qx=Math.max(w - margin - safeQw, tiny ? margin : 248);
+    const qy=margin;
+    drawHudPlaque(ctx, qx-2, qy-2, safeQw+4, qh+4, { corner: tiny ? 4 : 6 });
+    ctx.fillStyle='#fef3c7';ctx.font=fq;
+    quoteLines.forEach((v,i)=>ctx.fillText(ellip(v,Math.max(16,safeQw-pad*2-2)),qx+pad,qy+pad-1+i*(quoteSize+2)));
+  }
 }
 /**
  * Render into the caller's current coordinate system. Time is elapsed seconds,
  * matching the office animation clock. Optional agent colors tint the tally
  * light; all essential art is drawn locally, even before assets have loaded.
  */
+
+// Crash guard: one broken scene must never kill the office tick / PiP / popup rAF loops.
 export function renderMicroSceneStage(ctx,w,h,time,scene,agent=null,assets=null,opts=null) {
+  guardedRender(ctx, 'micro:' + (scene?.id || scene?.title || '?'), w, h, () => _renderMicroSceneStageImpl(ctx,w,h,time,scene,agent,assets,opts));
+}
+
+function _renderMicroSceneStageImpl(ctx,w,h,time,scene,agent=null,assets=null,opts=null) {
   if(!ctx||!Number.isFinite(w)||!Number.isFinite(h)||w<=0||h<=0)return;
   const s=(scene&&Object.hasOwn(shots,scene.angle)&&Object.hasOwn(heroOf,scene.archetype)&&
     Object.hasOwn(PHASE_META,scene.phase)&&Array.isArray(scene.palette)&&typeof scene.prop==='string')?scene:collection[0];
@@ -1298,6 +1312,6 @@ export function renderMicroSceneStage(ctx,w,h,time,scene,agent=null,assets=null,
       b.rect(5,5,3,2,typeof col==='string'?col:p.accent);b.rect(10,5,7,1,p.edge);
     } finally {g.restore();}
     if(stage)ctx.drawImage(stage.canvas,0,0,w,h);
-    if(!opts?.hideBadge)badge(ctx,w,h,s,p);
+    if(!opts?.hideBadge)badge(ctx,w,h,s,p,opts);
   } finally {ctx.restore();}
 }

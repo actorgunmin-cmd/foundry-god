@@ -1,3 +1,4 @@
+import { guardedRender } from './renderGuard.js';
 // Steam-Grade 60fps Multi-World Cinematic Mission Renderer
 // Renders 5 rich dedicated mission scenes starring your actual Claude / Gemini / Codex pixel agent:
 // 1) skill_3d     — Real 3D wireframe Skill Forge & rotating 3D crystals
@@ -9,13 +10,17 @@
 import { BRAND_THEMES, drawBrandEmblem } from './sprites.js';
 import { renderTowerCutaway, interactTowerScene } from './tower.js';
 import { renderFantasyRealm, interactFantasyRealm, renderRobotFactory, interactRobotFactory } from './realms.js';
+import { hasHd2dAsset, renderHd2dStage, interactHd2d } from './hd2dStage.js';
+import { drawHudMissionBanner, drawHudToast, drawHudPlaque } from './hud9slice.js';
+import { bevelFrame } from './missionPixelKit.js';
+import { craftMagicAcademy, craftHiggsCinema, craftMemoryVault, craftToolArmory, craftSkillForge, craftAudioStudio, craftTeslaHighway } from './missionCraftWorlds.js';
 
 export const MISSION_META = {
-  hq:            { key: 'hq',            icon: '🏢', label: 'NVIDIA HQ',       sub: 'GPU 파운드리 & 젠슨 황' },
+  hq:            { key: 'hq',            icon: '🏢', label: 'FOUNDRY HQ',      sub: 'GPU 파운드리 & 메인 스튜디오' },
   tower:         { key: 'tower',         icon: '🏬', label: '3층 AI 타워',     sub: '3F클로드·2F코덱스·1F지피티 / 작업실·휴게실·화장실·흡연장' },
   fantasy_realm: { key: 'fantasy_realm', icon: '🏰', label: '판타지 왕국',     sub: '몬스터 던전 · 모험가 여관 · 용사 훈련장' },
   robot_factory: { key: 'robot_factory', icon: '🤖', label: '메카 로봇 공장',  sub: '클로드(머리)·제미나이(팔)·코덱스(다리) 조립 발사!' },
-  vfx_roto:     { key: 'vfx_roto',     icon: '🎬', label: 'VFX 로토 스테이지', sub: '쇼헤이·에펙 키잉 & 국소 패치' },
+  vfx_roto:     { key: 'vfx_roto',     icon: '🎬', label: 'VFX 로토 스테이지', sub: '시네마 키잉 & VFX 로토스코핑' },
   paper_hill:   { key: 'paper_hill',   icon: '🌸', label: '종이꽃 언덕',      sub: '꼭대기마을·연필마을 색감 보정' },
   audio_studio: { key: 'audio_studio', icon: '🎧', label: 'CR77 사운드 부스', sub: '마이크·오디오 EQ 마스터링' },
   seoul_noir:   { key: 'seoul_noir',   icon: '🕵️', label: '서울 느와르',      sub: '비 내리는 서울 추리 거리' },
@@ -26,7 +31,7 @@ export const MISSION_META = {
   github:        { key: 'github',        icon: '🐙', label: '깃허브 도크',      sub: '커밋 화물선 & CI/CD 발사대' },
   bug_arena:     { key: 'bug_arena',     icon: '👾', label: '버그 보스 투기장', sub: '쌍두풍뎅이 보스 & 헤르메스 마린 결전' },
   memory_vault:  { key: 'memory_vault',  icon: '💎', label: '기억 수정금고',    sub: '컴팩션 3D 8면체 메모리 결정 수면' },
-  higgs_cinema:  { key: 'higgs_cinema',  icon: '🎥', label: '힉스필드 극장',    sub: '심야 영사기 시사회관 & 팝콘 폭죽' },
+  higgs_cinema:  { key: 'higgs_cinema',  icon: '🎥', label: '시네마 극장',      sub: '심야 영사기 시사회관 & 팝콘 폭죽' },
   tool_armory:   { key: 'tool_armory',   icon: '📦', label: 'MCP·스킬 무기고',  sub: '컨베이어 도구 대여소 & 종이학 공방' },
   night_roof:    { key: 'night_roof',    icon: '🏕️', label: '옥상 모닥불',      sub: 'GPU 방열판 철야 캠프 & 서울 야경' },
   magic_academy: { key: 'magic_academy', icon: '🪄', label: '마법 학원',        sub: '부유 촛불·빗자루 스니치 추격전' },
@@ -59,6 +64,13 @@ const missionInteract = {
 };
 
 export function interactMissionScene(missionKey, wx, wy) {
+  // HD-2D PBR diorama worlds get their own click FX (ripples, crystal-node bursts…) + 9-slice toast
+  const hd = interactHd2d(missionKey, wx, wy);
+  if (hd) {
+    missionInteract.lastToast = hd.toast;
+    missionInteract.lastToastTimer = TOAST_DURATION;
+    return { sound: hd.sound, gp: hd.gp };
+  }
   if (missionKey === 'tower') return interactTowerScene(wx, wy);
   if (missionKey === 'fantasy_realm') return interactFantasyRealm(wx, wy);
   if (missionKey === 'robot_factory') return interactRobotFactory(wx, wy);
@@ -130,6 +142,19 @@ export function interactMissionScene(missionKey, wx, wy) {
   return { sound: 'bless', gp: 10 };
 }
 
+// Filled bevelled pixel frame in the current strokeStyle — replaces every legacy 1px strokeRect outline.
+function pixelFrame(ctx, x, y, w, h) {
+  const col = typeof ctx.strokeStyle === 'string' ? ctx.strokeStyle : '#94A3B8';
+  if (/^#[0-9a-f]{6}$/i.test(col)) { bevelFrame(ctx, x, y, w, h, col, 2); return; }
+  ctx.save();
+  ctx.fillStyle = col;
+  const X = Math.round(x), Y = Math.round(y), Wd = Math.round(w), Hd = Math.round(h);
+  ctx.fillRect(X, Y, Wd, 2); ctx.fillRect(X, Y + Hd - 2, Wd, 2); ctx.fillRect(X, Y, 2, Hd); ctx.fillRect(X + Wd - 2, Y, 2, Hd);
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.fillRect(X + 2, Y + Hd - 3, Wd - 4, 1); ctx.fillRect(X + Wd - 3, Y + 2, 1, Hd - 4);
+  ctx.restore();
+}
+
 function project3D(x, y, z, w, h, fov = 240) {
   const dz = z + 4.2;
   if (dz <= 0.2) return null;
@@ -168,78 +193,42 @@ function drawAgentSprite(ctx, assets, agent, cx, cy, scale = 2, frameCol = 1, ro
   ctx.drawImage(sprite.sheet, frameCol * 16, row * 32, 16, 32, dx, dy, dw, dh);
 }
 
+function _clipMissionText(ctx, text, maxW) {
+  const s = String(text || '');
+  if (!s || ctx.measureText(s).width <= maxW) return s;
+  let lo = 0, hi = s.length;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (ctx.measureText(s.slice(0, mid) + '…').width <= maxW) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo > 0 ? s.slice(0, lo) + '…' : '…';
+}
+
 function drawMissionBanner(ctx, w, h, missionKey, agent, time) {
   const meta = MISSION_META[missionKey] || MISSION_META.hq;
-  const provider = agent?.provider || 'gemini';
-  const theme = BRAND_THEMES[provider] || BRAND_THEMES.gemini;
-  const ctxPct = agent?.contextPct ?? 42;
-
-  ctx.save();
-  // Top-left Steam Game Mission Banner (9-slice pixel look)
-  const bx = 10, by = 10, bw = 200, bh = 28;
-  ctx.fillStyle = 'rgba(6, 10, 14, 0.88)';
-  ctx.fillRect(bx, by, bw, bh);
-  ctx.strokeStyle = theme.primary;
-  ctx.lineWidth = 1.2;
-  ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
-  // Corner pixels
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(bx, by, 2, 2);
-  ctx.fillRect(bx + bw - 2, by, 2, 2);
-
-  drawBrandEmblem(ctx, provider, bx + 12, by + 14, 1.2);
-  ctx.fillStyle = theme.light;
-  ctx.font = 'bold 7px "Press Start 2P", monospace';
-  ctx.fillText(`${meta.label}`, bx + 24, by + 12);
-
-  ctx.fillStyle = '#CBD5E1';
-  ctx.font = '600 7px "Pretendard", "Malgun Gothic", sans-serif';
-  const sub = agent ? `${theme.koName} · ${agent.title}`.slice(0, 26) : meta.sub;
-  ctx.fillText(sub, bx + 24, by + 23);
-
-  // Top-right Context & Overclock Gauge
-  const gx = w - 126, gy = 10, gw = 116, gh = 26;
-  ctx.fillStyle = 'rgba(6, 10, 14, 0.88)';
-  ctx.fillRect(gx, gy, gw, gh);
-  ctx.strokeStyle = ctxPct >= 75 ? '#EF4444' : '#76B900';
-  ctx.strokeRect(gx + 0.5, gy + 0.5, gw - 1, gh - 1);
-
-  ctx.fillStyle = ctxPct >= 75 ? '#FCA5A5' : '#BEF264';
-  ctx.font = 'bold 6px "JetBrains Mono", monospace';
-  ctx.fillText(`CTX ${ctxPct}% ${ctxPct >= 75 ? 'OVERCLOCK!' : 'SYNC'}`, gx + 6, gy + 10);
-
-  // Segmented pixel bar
-  const segs = 12;
-  const filled = Math.round((ctxPct / 100) * segs);
-  for (let i = 0; i < segs; i++) {
-    ctx.fillStyle = i < filled
-      ? (i >= 9 ? '#EF4444' : i >= 6 ? '#F59E0B' : '#76B900')
-      : '#1E293B';
-    ctx.fillRect(gx + 6 + i * 8.5, gy + 14, 6.5, 6);
-  }
-
-  // Bottom ticker bar showing exact live tool/action
+  const provider = agent?.provider || 'claude';
+  const theme = BRAND_THEMES[provider] || BRAND_THEMES.claude;
   const actionTxt = agent
     ? `${agent.activity?.icon || '⚡'} ${agent.activity?.label || '작업 진행 중'}${agent.activity?.detail ? ' — ' + agent.activity.detail : ''}`
     : `${meta.icon} ${meta.sub}`;
-  ctx.fillStyle = 'rgba(6, 10, 14, 0.86)';
-  ctx.fillRect(10, h - 24, w - 20, 16);
-  ctx.strokeStyle = 'rgba(118, 185, 0, 0.55)';
-  ctx.strokeRect(10.5, h - 23.5, w - 21, 15);
-  ctx.fillStyle = '#E2E8F0';
-  ctx.font = '600 7.5px "JetBrains Mono", "Pretendard", sans-serif';
-  ctx.fillText(actionTxt.slice(0, 56), 16, h - 13);
+  // Sculpted-brass 9-slice HUD (assets/ui/hud-plaque-9slice.png) — zero 1px strokeRect outlines.
+  drawHudMissionBanner(ctx, w, h, {
+    title: meta.label,
+    sub: agent ? `${theme.koName} · ${agent.title}` : meta.sub,
+    accent: theme.primary,
+    ctxPct: agent?.contextPct,
+    ticker: actionTxt,
+    time,
+    emblem: (c, x, y) => drawBrandEmblem(c, provider, x, y, 1.15)
+  });
+}
 
-  // Blinking REC live dot
-  if (Math.floor(time * 2.5) % 2 === 0) {
-    ctx.fillStyle = '#EF4444';
-    ctx.fillRect(w - 42, h - 19, 4, 4);
-  }
-  ctx.fillStyle = '#94A3B8';
-  ctx.font = 'bold 6px "JetBrains Mono", monospace';
-  ctx.fillText('LIVE', w - 34, h - 14.5);
-
-  ctx.restore();
+const TOAST_DURATION = 2.2;
+function drawMissionToast(ctx, w) {
+  if (missionInteract.lastToastTimer <= 0) return;
+  missionInteract.lastToastTimer = Math.max(0, missionInteract.lastToastTimer - 0.016);
+  drawHudToast(ctx, w / 2, 44, missionInteract.lastToast, missionInteract.lastToastTimer / TOAST_DURATION, { fontPx: 7, maxW: w * 0.6 });
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -250,264 +239,351 @@ function renderSkill3D(ctx, w, h, time, assets, agent) {
   const theme = BRAND_THEMES[provider] || BRAND_THEMES.claude;
   const ctxPct = agent?.contextPct ?? 50;
   const speed = 1 + (ctxPct / 100) * 1.4;
+  // Solid flat-shaded forge core + shell, reactor ring, faceted skill gems, textured hex grating — no wireframes.
+  craftSkillForge(ctx, w, h, time, assets, agent, theme, speed, drawAgentSprite);
+}
 
-  // Deep cyber-void gradient
-  const bg = ctx.createLinearGradient(0, 0, 0, h);
-  bg.addColorStop(0, '#040612');
-  bg.addColorStop(0.55, '#0C1226');
-  bg.addColorStop(1, '#081814');
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, w, h);
-
-  // Receding 3D synth-grid floor
-  const horizonY = h * 0.56;
-  ctx.save();
-  ctx.strokeStyle = theme.primary;
-  ctx.lineWidth = 0.8;
-  for (let i = -10; i <= 10; i++) {
-    ctx.globalAlpha = 0.28;
-    ctx.beginPath();
-    ctx.moveTo(w / 2 + i * 10, horizonY);
-    ctx.lineTo(w / 2 + i * 52, h);
-    ctx.stroke();
+const _povImgCache = new Map();
+function getPovImage(url) {
+  if (!url || typeof Image === 'undefined') return null;
+  let entry = _povImgCache.get(url);
+  if (!entry) {
+    const img = new Image();
+    entry = { img, loaded: false };
+    img.onload = () => { entry.loaded = true; };
+    img.src = url;
+    _povImgCache.set(url, entry);
   }
-  const scroll = (time * 1.2 * speed) % 1;
-  for (let r = 0; r < 10; r++) {
-    const t = (r + scroll) / 10;
-    const y = horizonY + t * t * (h - horizonY);
-    ctx.globalAlpha = 0.15 + t * 0.45;
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(w, y);
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  // Rotating 3D Hypercube around the levitating agent!
-  const cubeVerts = [
-    [-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1],
-    [-1, -1, 1],  [1, -1, 1],  [1, 1, 1],  [-1, 1, 1]
-  ];
-  const edges = [
-    [0,1],[1,2],[2,3],[3,0], [4,5],[5,6],[6,7],[7,4],
-    [0,4],[1,5],[2,6],[3,7]
-  ];
-
-  const drawCube = (scale, angleY, angleX, color, alpha) => {
-    const pts = cubeVerts.map((v) => {
-      let p = [v[0] * scale, v[1] * scale, v[2] * scale];
-      p = rotY(p, angleY);
-      p = rotX(p, angleX);
-      return project3D(p[0], p[1] - 0.12, p[2], w, h, 260);
-    });
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.globalAlpha = alpha;
-    ctx.lineWidth = 1.4;
-    for (const [a, b] of edges) {
-      if (!pts[a] || !pts[b]) continue;
-      ctx.beginPath();
-      ctx.moveTo(pts[a].x, pts[a].y);
-      ctx.lineTo(pts[b].x, pts[b].y);
-      ctx.stroke();
-    }
-    ctx.fillStyle = '#FFFFFF';
-    for (const p of pts) {
-      if (p) ctx.fillRect(Math.round(p.x - 1.5), Math.round(p.y - 1.5), 3, 3);
-    }
-    ctx.restore();
-  };
-
-  // Outer 3D NVIDIA Green Matrix Cube + Inner Brand Cube
-  drawCube(1.45, time * 0.65 * speed, Math.sin(time * 0.4) * 0.35, '#76B900', 0.55);
-  drawCube(0.95, -time * 1.1 * speed, time * 0.55, theme.primary, 0.85);
-
-  // Orbiting 3D Skill Crystal Nodes downloading into the agent
-  const skills = ['SKILL.md', 'MCP TOOL', 'AST 3D', 'CUDA AI', 'SHADER', 'PATCH'];
-  for (let i = 0; i < skills.length; i++) {
-    const ang = time * 1.25 * speed + (i * Math.PI * 2) / skills.length;
-    const px3 = Math.cos(ang) * 2.1;
-    const py3 = Math.sin(ang * 2) * 0.35 - 0.15;
-    const pz3 = Math.sin(ang) * 1.6;
-    const p2 = project3D(px3, py3, pz3, w, h, 250);
-    if (!p2) continue;
-
-    // Energy tether beam from skill crystal to agent
-    ctx.save();
-    ctx.strokeStyle = theme.light;
-    ctx.globalAlpha = 0.35;
-    ctx.setLineDash([2, 3]);
-    ctx.beginPath();
-    ctx.moveTo(p2.x, p2.y);
-    ctx.lineTo(w / 2, h / 2 - 8);
-    ctx.stroke();
-    ctx.restore();
-
-    // Diamond crystal sprite
-    const sz = Math.max(4, Math.round(p2.s * 0.12));
-    ctx.fillStyle = i % 2 === 0 ? theme.primary : '#76B900';
-    ctx.beginPath();
-    ctx.moveTo(p2.x, p2.y - sz);
-    ctx.lineTo(p2.x + sz, p2.y);
-    ctx.lineTo(p2.x, p2.y + sz);
-    ctx.lineTo(p2.x - sz, p2.y);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(Math.round(p2.x - 1), Math.round(p2.y - 1), 2, 2);
-
-    ctx.fillStyle = '#E2E8F0';
-    ctx.font = 'bold 5.5px "JetBrains Mono", monospace';
-    ctx.fillText(skills[i], Math.round(p2.x - 14), Math.round(p2.y - sz - 3));
-  }
-
-  // Holographic levitation ring under agent
-  const bob = Math.sin(time * 3.5) * 5;
-  ctx.save();
-  ctx.strokeStyle = theme.light;
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.ellipse(w / 2, h / 2 + 26, 30, 8, 0, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.strokeStyle = '#76B900';
-  ctx.beginPath();
-  ctx.ellipse(w / 2, h / 2 + 26, 42 + Math.sin(time * 5) * 3, 11, 0, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.restore();
-
-  // Levitating actual pixel agent (animated typing/casting pose!)
-  const fCol = 3 + (Math.floor(time * 6) % 2);
-  drawAgentSprite(ctx, assets, agent, w / 2, h / 2 - 6 + bob, 2.3, fCol, 0);
+  return entry.loaded ? entry.img : null;
 }
 
 // ════════════════════════════════════════════════════════════════
-// 2. 1ST-PERSON NEURAL DIVE (RTX Visor POV Flying Through 3D Data Tunnel)
+// 2. 1ST-PERSON WORKSTATION POV (3D Sculpted Studio Monitors + Stand + Rich Visual Gaze)
 // ════════════════════════════════════════════════════════════════
+function _draw3DMonitorBody(ctx, x, y, w, h, accent, isBusy) {
+  ctx.save();
+  // Monitor Stand Neck & Weighted Brushed-Steel Base resting on desk!
+  const standW = Math.round(w * 0.16), standX = Math.round(x + (w - standW) / 2);
+  const neckH = 18;
+  ctx.fillStyle = '#0b101b';
+  ctx.fillRect(standX - 1, y + h, standW + 2, neckH);
+  const neckG = ctx.createLinearGradient(standX, y + h, standX + standW, y + h);
+  neckG.addColorStop(0, '#334155'); neckG.addColorStop(0.5, '#64748b'); neckG.addColorStop(1, '#1e293b');
+  ctx.fillStyle = neckG;
+  ctx.fillRect(standX, y + h, standW, neckH - 2);
+  // Weighted metallic footplate + contact shadow on desk
+  const baseW = Math.round(w * 0.44), baseX = Math.round(x + (w - baseW) / 2);
+  const baseY = y + h + neckH - 4;
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.52)';
+  ctx.fillRect(baseX - 3, baseY + 4, baseW + 6, 4);
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(baseX, baseY, baseW, 6);
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(baseX + 2, baseY, baseW - 4, 1.5);
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(baseX, baseY + 4.5, baseW, 1.5);
+
+  // Rear 3D chassis depth extrude + cast drop shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.56)';
+  ctx.fillRect(x + 4, y + 6, w, h);
+  ctx.fillStyle = '#0d1320';
+  ctx.fillRect(x - 3, y - 3, w + 6, h + 8);
+  // Brushed gunmetal outer bezel with warm chamfered top-left highlight & deep bottom chin
+  const bezelG = ctx.createLinearGradient(x, y, x, y + h + 6);
+  bezelG.addColorStop(0, '#36435a');
+  bezelG.addColorStop(0.12, '#1e2738');
+  bezelG.addColorStop(0.88, '#141b29');
+  bezelG.addColorStop(1, '#0c111b');
+  ctx.fillStyle = bezelG;
+  ctx.fillRect(x - 2, y - 2, w + 4, h + 6);
+  // Crisp brass-titanium top bevel & corner rivets (ZERO floating side diamond dots!)
+  ctx.fillStyle = '#d4a853';
+  ctx.fillRect(x - 2, y - 2, w + 4, 1.5);
+  ctx.fillStyle = 'rgba(254, 243, 199, 0.45)';
+  ctx.fillRect(x, y - 1, w, 1);
+  ctx.fillStyle = '#090d16';
+  ctx.fillRect(x - 2, y + h + 3, w + 4, 1.5);
+  // Recessed inner display well
+  ctx.fillStyle = '#050912';
+  ctx.fillRect(x + 2, y + 2, w - 4, h - 5);
+  // Bottom chin logo pill + active power LED
+  ctx.fillStyle = '#475569';
+  ctx.fillRect(Math.round(x + w / 2 - 12), y + h - 0.5, 24, 2);
+  ctx.fillStyle = isBusy ? '#22c55e' : '#f59e0b';
+  ctx.fillRect(x + w - 12, y + h - 0.5, 4, 2);
+  // Subtle accent glow strip tucked along top inner bezel
+  ctx.fillStyle = accent || '#e9bc70';
+  ctx.globalAlpha = 0.72;
+  ctx.fillRect(Math.round(x + w * 0.34), y - 2, Math.round(w * 0.32), 1.5);
+  ctx.restore();
+}
+
 function renderFirstPerson(ctx, w, h, time, assets, agent) {
   const provider = agent?.provider || 'gemini';
   const theme = BRAND_THEMES[provider] || BRAND_THEMES.gemini;
-  const ctxPct = agent?.contextPct ?? 55;
-  const warpSpeed = 1.4 + (ctxPct / 100) * 2.2;
+  const isBusy = Boolean(agent?.isBusy);
+  const actionLabel = String(agent?.activity?.label || (isBusy ? '작업 실행 중' : '대기 중'));
+  const actionDetail = String(agent?.activity?.detail || '');
+  const project = String(agent?.project || 'FOUNDRY STUDIO');
+  const phase = String(agent?.phase || 'coding');
 
-  ctx.fillStyle = '#030711';
+  // Warm Acoustic Walnut Wood Slat Studio Wall for genuine tactile depth!
+  const bg = ctx.createLinearGradient(0, 0, 0, h - 58);
+  bg.addColorStop(0, '#1e1612');
+  bg.addColorStop(0.55, '#2b1f18');
+  bg.addColorStop(1, '#1c1410');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+  // Warm walnut wood acoustic slats with dark felt grooves between them
+  for (let sx = 6; sx < w; sx += 12) {
+    ctx.fillStyle = '#3a291e';
+    ctx.fillRect(sx, 24, 7, h - 82);
+    ctx.fillStyle = 'rgba(245, 208, 135, 0.08)';
+    ctx.fillRect(sx, 24, 1.5, h - 82);
+    ctx.fillStyle = '#120d0a';
+    ctx.fillRect(sx + 7, 24, 5, h - 82);
+  }
+  // Overhead warm studio bias light behind monitors
+  const lamp = ctx.createRadialGradient(w * 0.46, 86, 16, w * 0.46, 118, 220);
+  lamp.addColorStop(0, 'rgba(254, 230, 168, 0.16)');
+  lamp.addColorStop(0.55, 'rgba(56, 189, 248, 0.08)');
+  lamp.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = lamp;
   ctx.fillRect(0, 0, w, h);
 
-  const cx = w / 2 + Math.sin(time * 1.3) * 14;
-  const cy = h / 2 + Math.cos(time * 1.1) * 8;
+  // Foreground Oak Workstation Desk Surface with plank grain, bevel edge & rich studio props!
+  const deskY = h - 62;
+  const deskG = ctx.createLinearGradient(0, deskY, 0, h);
+  deskG.addColorStop(0, '#5a3f2d');
+  deskG.addColorStop(0.12, '#473123');
+  deskG.addColorStop(0.85, '#35241a');
+  deskG.addColorStop(1, '#241811');
+  ctx.fillStyle = deskG;
+  ctx.fillRect(0, deskY, w, h - deskY);
+  // Subtle oak wood grain lines + front bevel rim
+  ctx.fillStyle = '#75533c';
+  ctx.fillRect(0, deskY, w, 2);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+  for (let gy = deskY + 10; gy < h; gy += 11) ctx.fillRect(0, gy, w, 1);
 
-  // 3D Wireframe Tunnel Rings rushing toward viewer (1st-person speed sensation!)
-  const rings = 14;
-  for (let i = 0; i < rings; i++) {
-    const z = ((rings - i) - (time * 3.5 * warpSpeed) % 1) / rings;
-    if (z <= 0.04) continue;
-    const inv = 1 / z;
-    const rw = inv * 28;
-    const rh = inv * 18;
-    const alpha = Math.min(0.9, (1 - z) * 1.2);
-    ctx.strokeStyle = i % 3 === 0 ? '#76B900' : theme.primary;
-    ctx.globalAlpha = alpha * 0.75;
-    ctx.lineWidth = Math.max(0.8, (1 - z) * 2.4);
-    ctx.strokeRect(cx - rw, cy - rh, rw * 2, rh * 2);
+  // Stitched Obsidian Desk Mat spanning under keyboard & mouse
+  ctx.fillStyle = '#141a26';
+  ctx.fillRect(36, deskY + 14, 238, 34);
+  ctx.fillStyle = '#253147';
+  ctx.fillRect(38, deskY + 15, 234, 1);
+  ctx.fillStyle = '#0a0e16';
+  ctx.fillRect(38, deskY + 46, 234, 1.5);
+
+  // Sculpted Tilted Mechanical Keyboard + Braided Coiled Cable + Backlit Keycaps
+  ctx.fillStyle = '#0b101b';
+  ctx.fillRect(50, deskY + 20, 152, 22);
+  ctx.fillStyle = '#283548';
+  ctx.fillRect(51, deskY + 20, 150, 2);
+  // Coiled USB cable leading back toward monitor
+  ctx.fillStyle = '#94a3b8';
+  for (let c = 0; c < 8; c++) ctx.fillRect(114 + c * 3, deskY + 15, 2, 4);
+  ctx.fillStyle = '#475569';
+  ctx.fillRect(126, deskY + 10, 2, 6);
+  // Keycaps (3 crisp staggered rows!)
+  for (let r = 0; r < 3; r++) {
+    const cnt = r === 2 ? 10 : 14;
+    for (let k = 0; k < cnt; k++) {
+      const kw = (r === 2 && k === 4) ? 26 : 8;
+      const kx = 54 + k * 10 + (r === 2 && k > 4 ? 18 : 0);
+      const ky = deskY + 23 + r * 5.5;
+      ctx.fillStyle = '#1e293b'; ctx.fillRect(kx, ky, kw, 4.5);
+      ctx.fillStyle = '#475569'; ctx.fillRect(kx + 0.5, ky, kw - 1, 1.5);
+    }
   }
-  ctx.globalAlpha = 1;
-
-  // Corner vanishing rays
-  ctx.strokeStyle = theme.primary;
-  ctx.globalAlpha = 0.25;
-  ctx.beginPath();
-  ctx.moveTo(0, 0); ctx.lineTo(cx, cy);
-  ctx.moveTo(w, 0); ctx.lineTo(cx, cy);
-  ctx.moveTo(0, h); ctx.lineTo(cx, cy);
-  ctx.moveTo(w, h); ctx.lineTo(cx, cy);
-  ctx.stroke();
-  ctx.globalAlpha = 1;
-
-  // Streaming warp token particles flying past the visor!
-  for (let i = 0; i < 42; i++) {
-    const seed = i * 97.31;
-    const ang = (seed % 628) / 100;
-    const progress = ((time * warpSpeed * 0.8 + (i / 42)) % 1);
-    const dist = progress * progress * (w * 0.65);
-    const x1 = cx + Math.cos(ang) * dist;
-    const y1 = cy + Math.sin(ang) * dist * 0.65;
-    const x2 = cx + Math.cos(ang) * (dist + 6 + progress * 14);
-    const y2 = cy + Math.sin(ang) * (dist + 6 + progress * 14) * 0.65;
-    ctx.strokeStyle = i % 4 === 0 ? '#BEF264' : theme.light;
-    ctx.globalAlpha = progress;
-    ctx.lineWidth = 1 + progress * 1.4;
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
+  if (isBusy) {
+    const activeK = Math.floor(time * 10) % 14;
+    ctx.fillStyle = theme.light;
+    ctx.fillRect(54 + activeK * 10, deskY + 23, 8, 4.5);
   }
-  ctx.globalAlpha = 1;
 
-  // Floating 3D Target Lock-on Nodes inside the neural tunnel
-  const targets = [
-    { label: 'AST TREE', dx: -68, dy: -22 },
-    { label: 'MEMORY',   dx: 64,  dy: -16 },
-    { label: 'TOKENS',   dx: 48,  dy: 28  }
+  // Ergonomic Wireless Studio Mouse on right of desk mat
+  ctx.fillStyle = '#0f172a'; ctx.fillRect(222, deskY + 23, 18, 16);
+  ctx.fillStyle = '#334155'; ctx.fillRect(223, deskY + 23, 16, 7);
+  ctx.fillStyle = '#64748b'; ctx.fillRect(230, deskY + 25, 2, 4); // scroll wheel
+  ctx.fillStyle = theme.primary; ctx.fillRect(225, deskY + 37, 12, 1.5);
+
+  // Ceramic Coffee Mug with animated rising pixel steam on right desk edge!
+  const mugX = 398, mugY = deskY + 14;
+  ctx.fillStyle = 'rgba(0,0,0,0.42)'; ctx.fillRect(mugX + 2, mugY + 18, 16, 4);
+  ctx.fillStyle = '#e2e8f0'; ctx.fillRect(mugX, mugY, 16, 18);
+  ctx.fillStyle = '#cbd5e1'; ctx.fillRect(mugX + 12, mugY, 4, 18);
+  ctx.fillStyle = '#78350f'; ctx.fillRect(mugX + 2, mugY + 2, 12, 3); // espresso top
+  ctx.fillStyle = '#e2e8f0'; ctx.fillRect(mugX + 16, mugY + 4, 4, 9);
+  ctx.fillStyle = '#35241a'; ctx.fillRect(mugX + 16, mugY + 6, 2, 5);
+  // Rising steam wisps
+  for (let s = 0; s < 2; s++) {
+    const sy = mugY - 4 - ((time * 10 + s * 6) % 12);
+    const sx = mugX + 5 + s * 5 + Math.sin(time * 4 + s) * 1.5;
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.36)';
+    ctx.fillRect(Math.round(sx), Math.round(sy), 2, 3);
+  }
+
+  // Dual Compact Studio Monitor Speakers flanking desk edges (left & right!)
+  for (const spX of [6, w - 26]) {
+    ctx.fillStyle = '#0f172a'; ctx.fillRect(spX, deskY - 4, 20, 28);
+    ctx.fillStyle = '#334155'; ctx.fillRect(spX + 1, deskY - 3, 18, 2);
+    ctx.fillStyle = '#1e293b'; ctx.fillRect(spX + 3, deskY + 1, 14, 10);
+    ctx.fillStyle = '#d4a853'; ctx.fillRect(spX + 7, deskY + 4, 6, 4); // brass woofer cone
+    ctx.fillStyle = '#1e293b'; ctx.fillRect(spX + 5, deskY + 14, 10, 7);
+    ctx.fillStyle = '#64748b'; ctx.fillRect(spX + 8, deskY + 16, 4, 3);
+  }
+
+  // LEFT MAIN 3D STUDIO MONITOR (with real stand neck, weighted base, recessed screen & glass sheen!)
+  const mx = 22, my = 40, mw = 258, mh = 152;
+  _draw3DMonitorBody(ctx, mx, my, mw, mh, theme.primary, isBusy);
+  // Tiny yellow sticky note tucked onto bottom-left monitor chin
+  ctx.fillStyle = '#fde047'; ctx.fillRect(mx + 12, my + mh - 5, 16, 12);
+  ctx.fillStyle = '#ca8a04'; ctx.fillRect(mx + 14, my + mh - 2, 10, 1.2); ctx.fillRect(mx + 14, my + mh + 1, 8, 1.2);
+
+  ctx.save();
+  ctx.beginPath(); ctx.rect(mx + 3, my + 3, mw - 6, mh - 7); ctx.clip();
+  ctx.fillStyle = '#080e1b';
+  ctx.fillRect(mx + 3, my + 3, mw - 6, mh - 7);
+
+  // Monitor Top Telemetry Strip
+  ctx.fillStyle = '#131f36';
+  ctx.fillRect(mx + 3, my + 3, mw - 6, 18);
+  ctx.fillStyle = isBusy ? '#22C55E' : '#94A3B8';
+  ctx.fillRect(mx + 9, my + 9.5, 5, 5);
+  ctx.fillStyle = '#FDE68A';
+  ctx.font = 'bold 8px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
+  ctx.fillText(_clipMissionText(ctx, `WORKSTATION · ${theme.koName} · ${project}`, mw - 28), mx + 18, my + 14.5);
+
+  // Crisp Readable Live Terminal / Work Stream Rows
+  const modeIcon = phase === 'coding' ? '✏️' : phase === 'search' ? '🔍' : phase === 'ship_deploy' ? '🚀' : phase === 'debug_combat' ? '⚔️' : '💻';
+  const isError = agent?.state === 'error';
+  const statTxt = isError ? '⚠ ERROR' : isBusy ? '● ACTIVE' : '○ READY';
+  const statCol = isError ? '#F87171' : isBusy ? '#4ADE80' : '#94A3B8';
+  const rows = [
+    { prefix: 'PROJ', text: project, col: '#7DD3FC' },
+    { prefix: 'TASK', text: `${modeIcon} ${actionLabel}`, col: '#FEF08A' },
+    { prefix: 'STEP', text: actionDetail || (isError ? '실행 중 오류 발생 · 복구 대기' : isBusy ? '실시간 연산 스트림 처리 중...' : '다음 작업 명령 대기 중'), col: '#E2E8F0' },
+    { prefix: 'STAT', text: `${statTxt}${Number.isFinite(agent?.contextPct) ? `  ·  CTX ${agent.contextPct}%` : ''}`, col: statCol }
   ];
-  for (let i = 0; i < targets.length; i++) {
-    const t = targets[i];
-    const tx = Math.round(cx + t.dx + Math.sin(time * 2 + i) * 10);
-    const ty = Math.round(cy + t.dy + Math.cos(time * 2.4 + i) * 6);
-    ctx.strokeStyle = i === 0 ? '#76B900' : theme.light;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(tx - 16, ty - 9, 32, 18);
-    // Crosshair ticks
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(tx - 1, ty - 1, 2, 2);
-    ctx.font = 'bold 5px "JetBrains Mono", monospace';
-    ctx.fillStyle = '#E2E8F0';
-    ctx.fillText(t.label, tx - 14, ty - 12);
+  rows.forEach((r, idx) => {
+    const ry = my + 35 + idx * 24;
+    if (idx === 1 && isBusy) {
+      ctx.fillStyle = 'rgba(212, 168, 83, 0.14)';
+      ctx.fillRect(mx + 6, ry - 11, mw - 12, 18);
+    }
+    ctx.fillStyle = '#64748B';
+    ctx.font = 'bold 7.2px "JetBrains Mono", monospace';
+    ctx.fillText(r.prefix, mx + 10, ry);
+    ctx.fillStyle = r.col;
+    ctx.font = 'bold 8px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
+    ctx.fillText(_clipMissionText(ctx, r.text, mw - 54), mx + 40, ry);
+  });
+
+  // Live animated terminal waveform / activity bar along monitor bottom
+  const barY = my + mh - 24;
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(mx + 8, barY, mw - 16, 14);
+  for (let i = 0; i < 22; i++) {
+    const bh = isBusy ? (3 + Math.round((Math.sin(time * 7 + i * 0.65) * 0.5 + 0.5) * 9)) : 2;
+    ctx.fillStyle = i % 3 === 0 ? '#E9BC70' : theme.primary;
+    ctx.fillRect(mx + 12 + i * 10.5, barY + 12 - bh, 6.5, bh);
   }
-
-  // Diegetic 1st-Person RTX Helmet Visor Cockpit Frame!
-  ctx.save();
-  ctx.strokeStyle = theme.primary;
-  ctx.lineWidth = 2;
-  // Left & right curved HUD arcs
+  // Crisp glass diagonal reflection sheen across display surface
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.045)';
   ctx.beginPath();
-  ctx.arc(w / 2, h / 2, Math.min(w, h) * 0.34, Math.PI * 0.78, Math.PI * 1.22);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(w / 2, h / 2, Math.min(w, h) * 0.34, -Math.PI * 0.22, Math.PI * 0.22);
-  ctx.stroke();
-
-  // Center targeting crosshair
-  ctx.strokeStyle = '#76B900';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.moveTo(w / 2 - 12, h / 2); ctx.lineTo(w / 2 - 4, h / 2);
-  ctx.moveTo(w / 2 + 4, h / 2);  ctx.lineTo(w / 2 + 12, h / 2);
-  ctx.moveTo(w / 2, h / 2 - 10); ctx.lineTo(w / 2, h / 2 - 4);
-  ctx.moveTo(w / 2, h / 2 + 4);  ctx.lineTo(w / 2, h / 2 + 10);
-  ctx.stroke();
-
-  // Scrolling 1st-person top compass strip
-  const compass = 'N   ·   CUDA   ·   AST   ·   E   ·   CTX   ·   MEM   ·   S   ·   GPU   ·   W   ·   ';
-  const offset = Math.floor((time * 24) % 180);
-  ctx.fillStyle = 'rgba(6, 12, 18, 0.72)';
-  ctx.fillRect(w / 2 - 75, 42, 150, 12);
-  ctx.fillStyle = '#BEF264';
-  ctx.font = 'bold 6px "JetBrains Mono", monospace';
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(w / 2 - 73, 42, 146, 12);
-  ctx.clip();
-  ctx.fillText(compass + compass, w / 2 - 73 - offset, 50);
+  ctx.moveTo(mx + 3, my + 3); ctx.lineTo(mx + 96, my + 3); ctx.lineTo(mx + 32, my + mh - 4); ctx.lineTo(mx + 3, my + mh - 4);
+  ctx.closePath(); ctx.fill();
   ctx.restore();
 
-  // Mini cockpit pilot reflection badge bottom-left
-  ctx.fillStyle = 'rgba(8, 14, 22, 0.85)';
-  ctx.fillRect(14, h - 72, 42, 42);
-  ctx.strokeStyle = theme.primary;
-  ctx.strokeRect(14.5, h - 71.5, 41, 41);
-  drawAgentSprite(ctx, assets, agent, 35, h - 46, 1.3, 1, 0);
-  ctx.fillStyle = theme.light;
-  ctx.font = 'bold 5px "JetBrains Mono", monospace';
-  ctx.fillText('POV CAM', 18, h - 63);
+  // RIGHT 3D VISUAL GAZE MONITOR (Sculpted bezel + stand + rich live diorama/code-diff viewport!)
+  const rx = 290, ry = 40, rw = 136, rh = 152;
+  _draw3DMonitorBody(ctx, rx, ry, rw, rh, '#e9bc70', isBusy);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(rx + 3, ry + 3, rw - 6, rh - 7); ctx.clip();
+  ctx.fillStyle = '#0a1120';
+  ctx.fillRect(rx + 3, ry + 3, rw - 6, rh - 7);
+
+  // Header
+  ctx.fillStyle = '#131f36';
+  ctx.fillRect(rx + 3, ry + 3, rw - 6, 17);
+  ctx.fillStyle = '#FDE68A';
+  ctx.font = 'bold 7.2px "JetBrains Mono", "Pretendard", sans-serif';
+  ctx.fillText('👁️ VISUAL GAZE', rx + 8, ry + 13.5);
+
+  // Upper Inspection Frame (Real inspected image if available, else detailed miniature pixel diorama/IDE preview!)
+  const vx = rx + 8, vy = ry + 24, vw = rw - 16, vh = 68;
+  ctx.fillStyle = '#0e172a';
+  ctx.fillRect(vx, vy, vw, vh);
+  const liveImg = getPovImage(agent?.inspectedImage?.url);
+  if (liveImg) {
+    const sc = Math.min(vw / liveImg.naturalWidth, vh / liveImg.naturalHeight);
+    const dw = liveImg.naturalWidth * sc, dh = liveImg.naturalHeight * sc;
+    ctx.drawImage(liveImg, vx + (vw - dw) / 2, vy + (vh - dh) / 2, dw, dh);
+  } else {
+    // Rich detailed miniature Foundry Scene + Live Code Diff Preview (ZERO flat orange/grey placeholder boxes!)
+    const miniSky = ctx.createLinearGradient(0, vy, 0, vy + 36);
+    miniSky.addColorStop(0, '#0c2340'); miniSky.addColorStop(1, '#1e3a5f');
+    ctx.fillStyle = miniSky; ctx.fillRect(vx + 2, vy + 2, vw - 4, 34);
+    // Miniature glowing horizon + island spires + pixel stars
+    ctx.fillStyle = '#fef08a';
+    for (let st = 0; st < 6; st++) ctx.fillRect(vx + 8 + st * 18, vy + 5 + (st % 2) * 5, 1.5, 1.5);
+    ctx.fillStyle = '#2a3d5a';
+    ctx.fillRect(vx + 10, vy + 20, 14, 16); ctx.fillRect(vx + 28, vy + 14, 18, 22);
+    ctx.fillRect(vx + 52, vy + 18, 16, 18); ctx.fillRect(vx + 74, vy + 12, 22, 24);
+    ctx.fillStyle = '#fde047';
+    for (let wy = 0; wy < 3; wy++) {
+      ctx.fillRect(vx + 31, vy + 17 + wy * 5, 3, 2); ctx.fillRect(vx + 38, vy + 17 + wy * 5, 3, 2);
+      ctx.fillRect(vx + 78, vy + 15 + wy * 5, 4, 2); ctx.fillRect(vx + 86, vy + 15 + wy * 5, 4, 2);
+    }
+    // Lower half: crisp miniature syntax-highlighted shader/code diff rows!
+    ctx.fillStyle = '#090f1d'; ctx.fillRect(vx + 2, vy + 37, vw - 4, vh - 39);
+    const syn = [
+      ['#38bdf8', 22, '#f8fafc', 46],
+      ['#4ade80', 14, '#fde68a', 60],
+      ['#c084fc', 28, '#93c5fd', 38],
+      ['#fb923c', 18, '#e2e8f0', 52]
+    ];
+    syn.forEach(([c1, w1, c2, w2], si) => {
+      const sy = vy + 41 + si * 6;
+      ctx.fillStyle = '#334155'; ctx.fillRect(vx + 6, sy, 6, 3);
+      ctx.fillStyle = c1; ctx.fillRect(vx + 15, sy, w1, 3);
+      ctx.fillStyle = c2; ctx.fillRect(vx + 18 + w1, sy, Math.min(w2, vw - 24 - w1), 3);
+    });
+  }
+  // Emit active eye gaze beam ONLY when inspecting an image or actively searching/reading!
+  const gazeActive = Boolean(liveImg) || agent?.activity?.action === 'read' || agent?.activity?.action === 'search' || phase === 'search';
+  const gx = vx + vw * (0.5 + (gazeActive ? Math.sin(time * 1.9) * 0.28 : 0));
+  const gy = vy + vh * (0.5 + (gazeActive ? Math.cos(time * 1.4) * 0.24 : 0.12));
+  ctx.strokeStyle = gazeActive ? '#FACC15' : 'rgba(148, 163, 184, 0.45)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.arc(gx, gy, gazeActive ? 7 : 5, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = gazeActive ? '#FEF08A' : '#94A3B8';
+  ctx.fillRect(Math.round(gx - 1), Math.round(gy - 1), 2, 2);
+
+  if (gazeActive) {
+    const eyeX = rx + rw / 2, eyeY = ry + rh - 32;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const beamGrad = ctx.createLinearGradient(eyeX, eyeY, gx, gy);
+    beamGrad.addColorStop(0, 'rgba(250, 204, 21, 0.52)');
+    beamGrad.addColorStop(1, 'rgba(56, 189, 248, 0.14)');
+    ctx.fillStyle = beamGrad;
+    ctx.beginPath();
+    ctx.moveTo(eyeX - 3, eyeY);
+    ctx.lineTo(gx - 11, gy);
+    ctx.lineTo(gx + 11, gy);
+    ctx.lineTo(eyeX + 3, eyeY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Agent sprite cleanly inside lower scanner bay + glass diagonal reflection
+  drawAgentSprite(ctx, assets, agent, rx + rw / 2, ry + rh - 22, 1.35, 1, 1);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+  ctx.beginPath();
+  ctx.moveTo(rx + 3, ry + 3); ctx.lineTo(rx + 56, ry + 3); ctx.lineTo(rx + 18, ry + rh - 4); ctx.lineTo(rx + 3, ry + rh - 4);
+  ctx.closePath(); ctx.fill();
   ctx.restore();
 }
 
@@ -567,8 +643,8 @@ function renderSpaceMission(ctx, w, h, time, assets, agent) {
   ctx.fillRect(satX - 24, satY - 4, 16, 8);
   ctx.fillRect(satX + 10, satY - 4, 16, 8);
   ctx.strokeStyle = '#60A5FA';
-  ctx.strokeRect(satX - 24, satY - 4, 16, 8);
-  ctx.strokeRect(satX + 10, satY - 4, 16, 8);
+  pixelFrame(ctx, satX - 24, satY - 4, 16, 8);
+  pixelFrame(ctx, satX + 10, satY - 4, 16, 8);
   // Satellite gold core
   ctx.fillStyle = '#F59E0B';
   ctx.fillRect(satX - 6, satY - 6, 14, 12);
@@ -629,7 +705,7 @@ function renderSpaceMission(ctx, w, h, time, assets, agent) {
   // Glass dome highlight
   ctx.strokeStyle = '#7DD3FC';
   ctx.lineWidth = 1.2;
-  ctx.strokeRect(shipX - 4, shipY - 14, 24, 20);
+  pixelFrame(ctx, shipX - 4, shipY - 14, 24, 20);
   ctx.fillStyle = 'rgba(255,255,255,0.28)';
   ctx.fillRect(shipX - 1, shipY - 12, 8, 2);
 
@@ -649,7 +725,7 @@ function renderSpaceMission(ctx, w, h, time, assets, agent) {
 
   // Floating scan tag on satellite
   ctx.fillStyle = '#BEF264';
-  ctx.font = 'bold 5.5px "JetBrains Mono", monospace';
+  ctx.font = 'bold 5.5px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
   ctx.fillText('SCANNING API...', satX - 22, satY - 14);
 }
 
@@ -661,173 +737,8 @@ function renderTeslaHighway(ctx, w, h, time, assets, agent) {
   const theme = BRAND_THEMES[provider] || BRAND_THEMES.codex;
   const ctxPct = agent?.contextPct ?? 50;
   const mph = Math.round(92 + (ctxPct / 100) * 88 + Math.sin(time * 5) * 4);
-
-  // Cyberpunk Twilight Sky
-  const sky = ctx.createLinearGradient(0, 0, 0, h * 0.56);
-  sky.addColorStop(0, '#07091A');
-  sky.addColorStop(0.65, '#191438');
-  sky.addColorStop(1, '#2D1B4E');
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, w, h * 0.56);
-
-  // Retrowave Striped Glowing Moon/Sun
-  const sunX = w / 2, sunY = h * 0.42;
-  const sunGrad = ctx.createLinearGradient(sunX, sunY - 34, sunX, sunY + 34);
-  sunGrad.addColorStop(0, '#FDE047');
-  sunGrad.addColorStop(0.55, '#F97316');
-  sunGrad.addColorStop(1, '#EC4899');
-  ctx.fillStyle = sunGrad;
-  ctx.beginPath();
-  ctx.arc(sunX, sunY, 34, 0, Math.PI * 2);
-  ctx.fill();
-  // Retro horizontal slices across sun
-  ctx.fillStyle = '#191438';
-  for (let sy = sunY + 4; sy < sunY + 34; sy += 6) {
-    ctx.fillRect(sunX - 36, sy, 72, 2);
-  }
-
-  // Silicon Valley / NVIDIA Skyline silhouette
-  const horizonY = Math.round(h * 0.55);
-  ctx.fillStyle = '#0D1021';
-  const buildings = [
-    [10, 26, 22], [36, 40, 28], [70, 22, 24], [100, 48, 30], [136, 30, 26],
-    [290, 34, 28], [324, 52, 32], [362, 28, 26], [394, 42, 34]
-  ];
-  for (const [bx, bh, bw] of buildings) {
-    ctx.fillRect(bx, horizonY - bh, bw, bh);
-    // Tiny lit office windows
-    ctx.fillStyle = '#76B900';
-    for (let wy = horizonY - bh + 4; wy < horizonY - 4; wy += 6) {
-      ctx.fillRect(bx + 4, wy, 3, 2);
-      ctx.fillRect(bx + bw - 8, wy, 3, 2);
-    }
-    ctx.fillStyle = '#0D1021';
-  }
-
-  // Dark Ground + 3D Perspective Highway Asphalt!
-  ctx.fillStyle = '#090D16';
-  ctx.fillRect(0, horizonY, w, h - horizonY);
-
-  // Highway trapezoid
-  ctx.fillStyle = '#181E2B';
-  ctx.beginPath();
-  ctx.moveTo(w / 2 - 22, horizonY);
-  ctx.lineTo(w / 2 + 22, horizonY);
-  ctx.lineTo(w * 0.92, h);
-  ctx.lineTo(w * 0.08, h);
-  ctx.closePath();
-  ctx.fill();
-
-  // Glowing neon road borders
-  ctx.strokeStyle = '#76B900';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(w / 2 - 22, horizonY); ctx.lineTo(w * 0.08, h);
-  ctx.moveTo(w / 2 + 22, horizonY); ctx.lineTo(w * 0.92, h);
-  ctx.stroke();
-
-  // Rushing perspective center lane dashes & roadside cyber-pylons!
-  const roadScroll = (time * 3.8) % 1;
-  for (let i = 0; i < 8; i++) {
-    const t = (i + roadScroll) / 8;
-    const t2 = Math.min(1, t + 0.06);
-    const y1 = horizonY + t * t * (h - horizonY);
-    const y2 = horizonY + t2 * t2 * (h - horizonY);
-    ctx.strokeStyle = '#FDE047';
-    ctx.lineWidth = 1 + t * 2.5;
-    ctx.beginPath();
-    ctx.moveTo(w / 2, y1);
-    ctx.lineTo(w / 2, y2);
-    ctx.stroke();
-
-    // Roadside glowing streetlamps rushing past!
-    const spread = 24 + t * t * (w * 0.48);
-    const poleH = 6 + t * t * 38;
-    ctx.fillStyle = '#334155';
-    ctx.fillRect(Math.round(w / 2 - spread), Math.round(y1 - poleH), 2, poleH);
-    ctx.fillRect(Math.round(w / 2 + spread), Math.round(y1 - poleH), 2, poleH);
-    ctx.fillStyle = theme.light;
-    ctx.fillRect(Math.round(w / 2 - spread - 1), Math.round(y1 - poleH), 4, 2);
-    ctx.fillRect(Math.round(w / 2 + spread - 1), Math.round(y1 - poleH), 4, 2);
-  }
-
-  // Hand-pixeled TESLA CYBERTRUCK roaring down the highway!
-  const carX = Math.round(w / 2 + Math.sin(time * 1.8) * 26);
-  const carY = Math.round(h * 0.72 + Math.sin(time * 28) * 1.2); // subtle road vibration
-
-  // Neon underglow beneath Cybertruck!
-  ctx.save();
-  ctx.fillStyle = theme.primary;
-  ctx.globalAlpha = 0.45;
-  ctx.beginPath();
-  ctx.ellipse(carX, carY + 18, 48, 9, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-
-  // Rear tires
-  ctx.fillStyle = '#09090B';
-  ctx.fillRect(carX - 42, carY + 6, 13, 14);
-  ctx.fillRect(carX + 29, carY + 6, 13, 14);
-
-  // Iconic Angular Stainless-Steel Cybertruck Wedge Rear/3-4 Body!
-  ctx.fillStyle = '#94A3B8';
-  ctx.beginPath();
-  ctx.moveTo(carX - 38, carY + 12);
-  ctx.lineTo(carX - 42, carY - 6);
-  ctx.lineTo(carX - 24, carY - 24); // sharp Cybertruck apex!
-  ctx.lineTo(carX + 24, carY - 24);
-  ctx.lineTo(carX + 42, carY - 6);
-  ctx.lineTo(carX + 38, carY + 12);
-  ctx.closePath();
-  ctx.fill();
-
-  // Brushed metallic upper slope highlight
-  ctx.fillStyle = '#CBD5E1';
-  ctx.beginPath();
-  ctx.moveTo(carX - 40, carY - 6);
-  ctx.lineTo(carX - 24, carY - 24);
-  ctx.lineTo(carX + 24, carY - 24);
-  ctx.lineTo(carX + 40, carY - 6);
-  ctx.closePath();
-  ctx.fill();
-
-  // Rear glass window showing the actual Claude/Gemini/Codex pixel driver inside!
-  ctx.fillStyle = '#0F172A';
-  ctx.fillRect(carX - 22, carY - 20, 44, 12);
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(carX - 21, carY - 19, 42, 11);
-  ctx.clip();
-  drawAgentSprite(ctx, assets, agent, carX, carY - 7, 1.05, 1, 1); // facing forward up the highway!
-  ctx.restore();
-
-  // Iconic Full-Width Crimson Cybertruck LED Lightbar!
-  ctx.fillStyle = '#EF4444';
-  ctx.fillRect(carX - 38, carY - 5, 76, 3);
-  ctx.fillStyle = '#FCA5A5';
-  ctx.fillRect(carX - 34, carY - 4, 68, 1);
-
-  // Custom License Plate ("RTX AI")
-  ctx.fillStyle = '#090D0B';
-  ctx.fillRect(carX - 14, carY + 1, 28, 8);
-  ctx.strokeStyle = '#76B900';
-  ctx.lineWidth = 0.8;
-  ctx.strokeRect(carX - 14, carY + 1, 28, 8);
-  ctx.fillStyle = '#BEF264';
-  ctx.font = 'bold 5.5px "JetBrains Mono", monospace';
-  ctx.fillText('RTX·AI', carX - 11, carY + 7);
-
-  // Speedometer HUD overlay bottom-right
-  ctx.fillStyle = 'rgba(6, 10, 14, 0.85)';
-  ctx.fillRect(w - 102, h - 62, 92, 32);
-  ctx.strokeStyle = theme.primary;
-  ctx.strokeRect(w - 101.5, h - 61.5, 91, 31);
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = 'bold 11px "Press Start 2P", monospace';
-  ctx.fillText(`${mph}`, w - 94, h - 44);
-  ctx.fillStyle = '#76B900';
-  ctx.font = 'bold 5.5px "JetBrains Mono", monospace';
-  ctx.fillText('MPH · FSD ON', w - 94, h - 34);
+  // Dithered dusk, textured asphalt with filled lane paint, moving lamps/guardrails, 9-slice pixel dash HUD.
+  craftTeslaHighway(ctx, w, h, time, assets, agent, theme, mph, drawAgentSprite);
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -919,9 +830,9 @@ function renderGitHubDock(ctx, w, h, time, assets, agent) {
     ctx.fillStyle = ok ? 'rgba(35, 134, 54, 0.35)' : 'rgba(22, 27, 34, 0.9)';
     ctx.fillRect(cx, cy, 74, 13);
     ctx.strokeStyle = ok ? '#3FB950' : '#30363D';
-    ctx.strokeRect(cx + 0.5, cy + 0.5, 73, 12);
+    pixelFrame(ctx, cx + 0.5, cy + 0.5, 73, 12);
     ctx.fillStyle = ok ? '#7EE787' : '#8B949E';
-    ctx.font = 'bold 6px "JetBrains Mono", monospace';
+    ctx.font = 'bold 6px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
     ctx.fillText(checks[i], cx + 6, cy + 9);
   }
 
@@ -940,7 +851,7 @@ function renderGitHubDock(ctx, w, h, time, assets, agent) {
   ctx.fillStyle = '#0D1117';
   ctx.fillRect(24, beltY, 220, 14);
   ctx.strokeStyle = '#30363D';
-  ctx.strokeRect(24, beltY, 220, 14);
+  pixelFrame(ctx, 24, beltY, 220, 14);
 
   const beltOff = (time * 42) % 55;
   for (let i = 0; i < 4; i++) {
@@ -949,9 +860,9 @@ function renderGitHubDock(ctx, w, h, time, assets, agent) {
     ctx.fillStyle = '#238636';
     ctx.fillRect(crateX, beltY - 12, 22, 14);
     ctx.strokeStyle = '#7EE787';
-    ctx.strokeRect(crateX + 0.5, beltY - 11.5, 21, 13);
+    pixelFrame(ctx, crateX + 0.5, beltY - 11.5, 21, 13);
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 5px "JetBrains Mono", monospace';
+    ctx.font = 'bold 5px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
     ctx.fillText('GIT', crateX + 5, beltY - 3);
   }
 
@@ -970,7 +881,7 @@ function renderGitHubDock(ctx, w, h, time, assets, agent) {
   ctx.fillStyle = '#A855F7';
   ctx.fillRect(shX + 4, shY + 4, 72, 4);
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = 'bold 6px "Press Start 2P", monospace';
+  ctx.font = 'bold 6px "Press Start 2P", "Pretendard", "Malgun Gothic", monospace';
   ctx.fillText('PR PUSH', shX + 12, shY + 18);
 
   // Actual Claude/Gemini/Codex pixel agent marshaling the launch!
@@ -996,24 +907,47 @@ function renderVfxRoto(ctx, w, h, time, assets, agent) {
   const provider = agent?.provider || 'claude';
   const theme = BRAND_THEMES[provider] || BRAND_THEMES.claude;
 
-  // Dark Film Soundstage ceiling & rigging trusses
-  ctx.fillStyle = '#0A0D12';
+  // Rich Soundstage Ceiling Rigging Truss, Cross-Bracing & Overhead Lighting Grid (zero empty dark ceiling!)
+  const sgBg = ctx.createLinearGradient(0, 0, 0, h);
+  sgBg.addColorStop(0, '#111827');
+  sgBg.addColorStop(0.28, '#0c121e');
+  sgBg.addColorStop(1, '#0a0d12');
+  ctx.fillStyle = sgBg;
   ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = '#1E293B';
-  ctx.fillRect(0, 40, w, 6);
+  // Upper steel studio ceiling catwalk & diagonal steel trusses (y=4..42)
+  ctx.fillStyle = '#1b2436';
+  ctx.fillRect(0, 8, w, 4);
+  ctx.fillRect(0, 38, w, 6);
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(0, 8, w, 1.5);
+  ctx.fillRect(0, 38, w, 1.5);
+  ctx.strokeStyle = '#243147';
+  ctx.lineWidth = 1.6;
+  for (let tx = 0; tx < w; tx += 28) {
+    ctx.beginPath();
+    ctx.moveTo(tx, 12); ctx.lineTo(tx + 14, 38); ctx.lineTo(tx + 28, 12);
+    ctx.stroke();
+  }
+  // Studio ON-AIR & stage number rigging placards tucked cleanly into upper catwalk
+  ctx.fillStyle = '#0f172a'; ctx.fillRect(16, 15, 76, 16);
+  ctx.fillStyle = '#ef4444'; ctx.fillRect(21, 20, 6, 6);
+  ctx.fillStyle = '#f8fafc'; ctx.font = 'bold 6.5px "JetBrains Mono", sans-serif';
+  ctx.fillText('STAGE 04 · REC', 31, 25.5);
+  ctx.fillStyle = '#0f172a'; ctx.fillRect(w - 94, 15, 78, 16);
+  ctx.fillStyle = '#fde68a'; ctx.fillText('4K KEY · 60FPS', w - 88, 25.5);
   for (let x = 16; x < w; x += 44) {
     // Overhead studio spotlight softboxes
     ctx.fillStyle = '#334155';
-    ctx.fillRect(x, 46, 22, 10);
+    ctx.fillRect(x, 44, 22, 10);
     ctx.fillStyle = '#FEF9C3';
-    ctx.fillRect(x + 2, 54, 18, 3);
+    ctx.fillRect(x + 2, 52, 18, 3);
     // Volumetric light cone beams
-    ctx.fillStyle = 'rgba(254, 249, 195, 0.05)';
+    ctx.fillStyle = 'rgba(254, 249, 195, 0.06)';
     ctx.beginPath();
-    ctx.moveTo(x + 2, 57);
+    ctx.moveTo(x + 2, 55);
     ctx.lineTo(x - 16, h - 55);
     ctx.lineTo(x + 38, h - 55);
-    ctx.lineTo(x + 20, 57);
+    ctx.lineTo(x + 20, 55);
     ctx.closePath();
     ctx.fill();
   }
@@ -1028,7 +962,7 @@ function renderVfxRoto(ctx, w, h, time, assets, agent) {
   ctx.fillRect(gsX, gsY, gsW, gsH);
   ctx.strokeStyle = '#052E16';
   ctx.lineWidth = 2;
-  ctx.strokeRect(gsX, gsY, gsW, gsH);
+  pixelFrame(ctx, gsX, gsY, gsW, gsH);
 
   // Classic VFX Orange/White Tracking Markers (+) across the green screen!
   ctx.fillStyle = '#FDE047';
@@ -1052,16 +986,16 @@ function renderVfxRoto(ctx, w, h, time, assets, agent) {
   ctx.lineWidth = 1.4;
   ctx.setLineDash([4, 2]);
   ctx.lineDashOffset = -time * 16;
-  ctx.strokeRect(subX - 20, subY - 34, 40, 66);
+  pixelFrame(ctx, subX - 20, subY - 34, 40, 66);
   // Hand & Shoe local patch focus boxes!
   ctx.setLineDash([]);
   ctx.strokeStyle = '#38BDF8';
   const pulse = 0.5 + 0.5 * Math.sin(time * 8);
   ctx.globalAlpha = 0.65 + pulse * 0.35;
-  ctx.strokeRect(subX - 18, subY - 4, 12, 12); // hand patch
-  ctx.strokeRect(subX - 14, subY + 18, 28, 12); // shoe patch
+  pixelFrame(ctx, subX - 18, subY - 4, 12, 12); // hand patch
+  pixelFrame(ctx, subX - 14, subY + 18, 28, 12); // shoe patch
   ctx.fillStyle = '#38BDF8';
-  ctx.font = 'bold 5px "JetBrains Mono", monospace';
+  ctx.font = 'bold 5px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
   ctx.fillText('PATCH: HAND', subX - 66, subY + 2);
   ctx.fillText('PATCH: SHOE', subX + 22, subY + 26);
   ctx.restore();
@@ -1071,43 +1005,68 @@ function renderVfxRoto(ctx, w, h, time, assets, agent) {
   ctx.fillStyle = 'rgba(244, 114, 182, 0.38)';
   ctx.fillRect(gsX, scanY, gsW, 3);
 
-  // Soundstage Floor + Cinema Camera on Dolly Track (Left!)
-  ctx.fillStyle = '#181C24';
-  ctx.fillRect(0, gsY + gsH, w, h - (gsY + gsH));
-  // Dolly rail tracks
-  ctx.fillStyle = '#475569';
-  ctx.fillRect(28, h - 56, 130, 3);
-  ctx.fillRect(28, h - 46, 130, 3);
-  // Cinema RED/ARRI Camera sliding along dolly!
-  const camX = Math.round(52 + Math.sin(time * 1.1) * 24);
-  const camY = h - 78;
+  // Textured Soundstage Floor + Overhead Studio Spotlight Cones + Detailed Cinema Camera on Dolly Track!
+  const floorTop = gsY + gsH;
+  const floorGrad = ctx.createLinearGradient(0, floorTop, 0, h);
+  floorGrad.addColorStop(0, '#202636');
+  floorGrad.addColorStop(1, '#121622');
+  ctx.fillStyle = floorGrad;
+  ctx.fillRect(0, floorTop, w, h - floorTop);
+  // Subtle perspective soundstage floor tiles
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.08)';
+  for (let gx = 0; gx < w; gx += 28) ctx.fillRect(gx, floorTop, 1, h - floorTop);
+  ctx.fillRect(0, floorTop + 14, w, 1);
+  ctx.fillRect(0, floorTop + 30, w, 1);
+  // Soft spotlight cone on subject
+  ctx.save();
+  ctx.fillStyle = 'rgba(253, 224, 71, 0.06)';
+  ctx.beginPath();
+  ctx.moveTo(subX - 36, gsY); ctx.lineTo(subX + 36, gsY);
+  ctx.lineTo(subX + 76, floorTop + 26); ctx.lineTo(subX - 76, floorTop + 26);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+  // Machined aluminum dolly rail tracks with sleepers
   ctx.fillStyle = '#334155';
-  ctx.fillRect(camX, camY + 16, 24, 14); // dolly cart
-  ctx.fillStyle = '#0F172A';
-  ctx.fillRect(camX + 4, camY, 22, 16); // camera body
-  ctx.fillStyle = '#64748B';
-  ctx.fillRect(camX + 26, camY + 3, 10, 10); // cinema lens
+  for (let sl = 32; sl < 168; sl += 14) ctx.fillRect(sl, h - 59, 4, 14);
+  ctx.fillStyle = '#94A3B8';
+  ctx.fillRect(26, h - 58, 146, 2);
+  ctx.fillRect(26, h - 47, 146, 2);
+  ctx.fillStyle = '#CBD5E1';
+  ctx.fillRect(26, h - 58, 146, 1);
+  // Detailed Cinema Camera on rolling dolly cart!
+  const camX = Math.round(52 + Math.sin(time * 1.1) * 24);
+  const camY = h - 80;
+  ctx.fillStyle = '#1E293B'; ctx.fillRect(camX - 2, camY + 18, 30, 10); // dolly deck
+  ctx.fillStyle = '#475569'; ctx.fillRect(camX, camY + 18, 26, 2);
+  ctx.fillStyle = '#0F172A'; ctx.fillRect(camX + 2, camY + 26, 6, 5); ctx.fillRect(camX + 20, camY + 26, 6, 5); // wheels
+  ctx.fillStyle = '#64748B'; ctx.fillRect(camX + 12, camY + 12, 4, 7); // tripod pedestal
+  ctx.fillStyle = '#111827'; ctx.fillRect(camX + 3, camY + 1, 22, 13); // camera chassis
+  ctx.fillStyle = '#334155'; ctx.fillRect(camX + 5, camY - 2, 14, 3); // top handle
+  ctx.fillStyle = '#475569'; ctx.fillRect(camX + 25, camY + 3, 9, 9); // cinema prime lens
+  ctx.fillStyle = '#0F172A'; ctx.fillRect(camX + 33, camY + 1, 5, 13); // matte box hood
+  ctx.fillStyle = '#38BDF8'; ctx.fillRect(camX + 28, camY + 5, 4, 3); // lens glass glint
   ctx.fillStyle = '#EF4444';
-  if (Math.floor(time * 3) % 2 === 0) ctx.fillRect(camX + 7, camY + 3, 3, 3); // REC tally light
+  if (Math.floor(time * 3) % 2 === 0) ctx.fillRect(camX + 6, camY + 4, 3, 3); // REC tally light
 
-  // After Effects Bottom Keyframe Timeline Bar!
+  // Sculpted 3D 9-Slice After Effects Multi-Track Keyframe Timeline Console!
   const tlY = h - 42;
-  ctx.fillStyle = '#111827';
-  ctx.fillRect(14, tlY, w - 28, 14);
-  ctx.strokeStyle = '#6366F1';
-  ctx.strokeRect(14.5, tlY + 0.5, w - 29, 13);
-  ctx.fillStyle = '#818CF8';
-  ctx.fillRect(18, tlY + 4, w - 36, 5);
-  // Keyframe diamonds (◆)
+  drawHudPlaque(ctx, 12, tlY - 2, w - 24, 24, { corner: 6 });
+  // Track 1 (Roto Mask) & Track 2 (AI Local Patch)
+  ctx.fillStyle = '#1E293B'; ctx.fillRect(20, tlY + 3, w - 40, 5);
+  ctx.fillStyle = '#6366F1'; ctx.fillRect(26, tlY + 4, w - 58, 3);
+  ctx.fillStyle = '#1E293B'; ctx.fillRect(20, tlY + 11, w - 40, 5);
+  ctx.fillStyle = '#14B8A6'; ctx.fillRect(54, tlY + 12, w - 120, 3);
+  // Gold Keyframe diamonds (◆)
   ctx.fillStyle = '#FDE047';
   for (let k = 0; k < 7; k++) {
     const kx = 42 + k * 54;
-    ctx.fillRect(kx, tlY + 4, 4, 4);
+    ctx.fillRect(kx, tlY + 4, 3, 3);
+    if (k % 2 === 1) ctx.fillRect(kx + 18, tlY + 12, 3, 3);
   }
-  // Moving playhead!
-  const playX = 18 + ((time * 52) % (w - 38));
-  ctx.fillStyle = '#38BDF8';
-  ctx.fillRect(Math.round(playX), tlY - 2, 2, 18);
+  // Glowing playhead needle + top cap
+  const playX = Math.round(22 + ((time * 52) % (w - 44)));
+  ctx.fillStyle = '#F472B6'; ctx.fillRect(playX - 2, tlY + 1, 5, 3);
+  ctx.fillStyle = '#38BDF8'; ctx.fillRect(playX, tlY + 3, 2, 16);
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -1228,7 +1187,7 @@ function renderPaperHill(ctx, w, h, time, assets, agent) {
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(Math.round(wh.x + dx - 1.5), Math.round(wheelY + dy - 1.5), 3, 3);
     ctx.fillStyle = '#0F172A';
-    ctx.font = 'bold 5px "JetBrains Mono", monospace';
+    ctx.font = 'bold 5px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
     ctx.fillText(wh.lbl, wh.x - 10, wheelY + 20);
   }
 
@@ -1245,102 +1204,8 @@ function renderPaperHill(ctx, w, h, time, assets, agent) {
 // 8. CR77 AUDIO & EQ MASTERING STUDIO (마이크 · 오디오인터페이스 · EQ)
 // ════════════════════════════════════════════════════════════════
 function renderAudioStudio(ctx, w, h, time, assets, agent) {
-  // Warm Acoustic Studio Dark Wood & Soundproof Foam Walls
-  ctx.fillStyle = '#110E14';
-  ctx.fillRect(0, 0, w, h);
-
-  // Acoustic diamond foam tiles along back wall
-  for (let y = 44; y < 146; y += 16) {
-    for (let x = 16; x < w - 16; x += 16) {
-      ctx.fillStyle = ((x + y) / 16) % 2 === 0 ? '#1F1A26' : '#18141E';
-      ctx.fillRect(x + 1, y + 1, 14, 14);
-      ctx.fillStyle = '#2A2233';
-      ctx.fillRect(x + 3, y + 3, 10, 2);
-    }
-  }
-
-  // Glowing Red "ON AIR" Studio Recording Sign!
-  const onAirGlow = 0.7 + 0.3 * Math.sin(time * 5);
-  ctx.fillStyle = '#2A0A0A';
-  ctx.fillRect(w / 2 - 36, 48, 72, 16);
-  ctx.strokeStyle = `rgba(239, 68, 68, ${onAirGlow.toFixed(2)})`;
-  ctx.lineWidth = 1.4;
-  ctx.strokeRect(w / 2 - 36, 48, 72, 16);
-  ctx.fillStyle = '#FCA5A5';
-  ctx.font = 'bold 7px "Press Start 2P", monospace';
-  ctx.fillText('ON AIR', w / 2 - 24, 59);
-
-  // Giant Animated 16-Band Real-Time Spectrum Equalizer Display!
-  const eqX = 86, eqY = 74, eqW = w - 172, eqH = 66;
-  ctx.fillStyle = '#07090F';
-  ctx.fillRect(eqX, eqY, eqW, eqH);
-  ctx.strokeStyle = '#76B900';
-  ctx.strokeRect(eqX + 0.5, eqY + 0.5, eqW - 1, eqH - 1);
-
-  const bands = 16;
-  const bw = Math.floor((eqW - 12) / bands);
-  for (let i = 0; i < bands; i++) {
-    const val = 0.25 + 0.72 * Math.abs(Math.sin(time * (3.2 + (i % 4) * 0.9) + i * 0.7));
-    const blocks = Math.round(val * 10);
-    for (let b = 0; b < blocks; b++) {
-      ctx.fillStyle = b >= 8 ? '#EF4444' : b >= 6 ? '#FACC15' : '#4ADE80';
-      ctx.fillRect(eqX + 8 + i * bw, eqY + eqH - 7 - b * 5, bw - 3, 3.5);
-    }
-  }
-
-  // Dual Studio Monitor Speakers flanking the EQ!
-  for (const sx of [24, w - 68]) {
-    ctx.fillStyle = '#18181B';
-    ctx.fillRect(sx, 74, 44, 68);
-    ctx.strokeStyle = '#3F3F46';
-    ctx.strokeRect(sx, 74, 44, 68);
-    // Tweeter + pulsating woofer cone!
-    const bump = Math.sin(time * 14) * 1.4;
-    ctx.fillStyle = '#27272A';
-    ctx.beginPath(); ctx.arc(sx + 22, 92, 8, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#FACC15';
-    ctx.beginPath(); ctx.arc(sx + 22, 118, 13 + bump, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#18181B';
-    ctx.beginPath(); ctx.arc(sx + 22, 118, 5, 0, Math.PI * 2); ctx.fill();
-  }
-
-  // Studio Desk + CR77 Vintage Condenser Mic + Mixing Console!
-  const deskY = h - 84;
-  ctx.fillStyle = '#291D16';
-  ctx.fillRect(0, deskY, w, 84);
-  ctx.fillStyle = '#3F2D22';
-  ctx.fillRect(0, deskY, w, 5);
-
-  // Agent seated behind the mixing console!
-  drawAgentSprite(ctx, assets, agent, w / 2 - 26, deskY - 8, 1.9, 3 + (Math.floor(time * 5) % 2), 0);
-
-  // Iconic CR77 Vintage Chrome Microphone on boom stand!
-  const micX = w / 2 + 24, micY = deskY - 30;
-  ctx.fillStyle = '#94A3B8';
-  ctx.fillRect(micX, micY, 12, 18); // ribbed chrome capsule
-  ctx.fillStyle = '#E2E8F0';
-  ctx.fillRect(micX + 2, micY + 2, 8, 2);
-  ctx.fillRect(micX + 2, micY + 6, 8, 2);
-  ctx.fillRect(micX + 2, micY + 10, 8, 2);
-  ctx.fillStyle = '#475569';
-  ctx.fillRect(micX + 5, micY + 18, 2, 18); // mic stand
-  ctx.fillStyle = '#CBD5E1';
-  ctx.font = 'bold 5px "JetBrains Mono", monospace';
-  ctx.fillText('CR77 MIC', micX - 6, micY - 4);
-
-  // Mixing Console Faders along foreground
-  ctx.fillStyle = '#0F172A';
-  ctx.fillRect(48, deskY + 10, w - 96, 36);
-  ctx.strokeStyle = '#334155';
-  ctx.strokeRect(48, deskY + 10, w - 96, 36);
-  for (let i = 0; i < 12; i++) {
-    const fx = 64 + i * 28;
-    ctx.fillStyle = '#1E293B';
-    ctx.fillRect(fx, deskY + 15, 3, 24);
-    const fy = deskY + 22 + Math.sin(time * 2.2 + i) * 7;
-    ctx.fillStyle = i % 3 === 0 ? '#76B900' : '#E2E8F0';
-    ctx.fillRect(fx - 3, Math.round(fy), 9, 4);
-  }
+  // Walnut acoustic slats, analog VU needles, rack spectrum, aluminium console, CR77 ribbon mic.
+  craftAudioStudio(ctx, w, h, time, assets, agent, drawAgentSprite);
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -1385,7 +1250,7 @@ function renderSeoulNoir(ctx, w, h, time, assets, agent) {
     ctx.fillStyle = '#0D1120';
     ctx.fillRect(b.x, b.y, b.w, b.h);
     ctx.strokeStyle = '#1E293B';
-    ctx.strokeRect(b.x, b.y, b.w, b.h);
+    pixelFrame(ctx, b.x, b.y, b.w, b.h);
     // Glowing Neon Vertical Korean Signboard!
     const flicker = (i === 1 && Math.sin(time * 19) > 0.85) ? 0.3 : 1;
     ctx.save();
@@ -1394,7 +1259,7 @@ function renderSeoulNoir(ctx, w, h, time, assets, agent) {
     ctx.fillRect(b.x + 12, b.y + 14, 24, 34);
     ctx.strokeStyle = b.col;
     ctx.lineWidth = 1.3;
-    ctx.strokeRect(b.x + 12, b.y + 14, 24, 34);
+    pixelFrame(ctx, b.x + 12, b.y + 14, 24, 34);
     ctx.fillStyle = b.col;
     ctx.font = 'bold 9px "Pretendard", "Malgun Gothic", sans-serif';
     ctx.fillText(b.sign[0], b.x + 19, b.y + 27);
@@ -1422,7 +1287,7 @@ function renderSeoulNoir(ctx, w, h, time, assets, agent) {
 
   // Detective Agent walking along the rainy Seoul street inspecting glowing clue magnifier!
   const walkX = Math.round(w * 0.42 + Math.sin(time * 0.7) * 42);
-  const walkCol = [0, 1, 2, 1][Math.floor(time * 5) % 4];
+  const walkCol = [0, 1, 2, 1][(((Math.floor(time * 5) || 0) % 4) + 4) % 4];
   const dirRow = Math.cos(time * 0.7) >= 0 ? 2 : 0;
   drawAgentSprite(ctx, assets, agent, walkX, stY + 14, 1.9, walkCol, dirRow);
 
@@ -1430,7 +1295,7 @@ function renderSeoulNoir(ctx, w, h, time, assets, agent) {
   ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
   ctx.fillRect(walkX + 16, stY - 26, 56, 13);
   ctx.strokeStyle = '#FACC15';
-  ctx.strokeRect(walkX + 16, stY - 26, 56, 13);
+  pixelFrame(ctx, walkX + 16, stY - 26, 56, 13);
   ctx.fillStyle = '#FEF08A';
   ctx.font = 'bold 6px "Pretendard", sans-serif';
   ctx.fillText('🔍 단서 추적', walkX + 20, stY - 17);
@@ -1538,7 +1403,7 @@ function renderBugArena(ctx, w, h, time, assets, agent) {
   ctx.fillRect(bossX - 46, bossY - 42, 92, 9);
   ctx.fillStyle = '#EF4444';
   ctx.fillRect(bossX - 44, bossY - 40, Math.round((missionInteract.bossHp / 100) * 88), 5);
-  ctx.font = 'bold 6px "JetBrains Mono", monospace';
+  ctx.font = 'bold 6px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
   ctx.fillStyle = '#FEF08A';
   ctx.textAlign = 'center';
   ctx.fillText('OURS ⚔ THEIRS BOSS (클릭 공격!)', bossX, bossY - 46);
@@ -1549,190 +1414,30 @@ function renderBugArena(ctx, w, h, time, assets, agent) {
 // 11. MEMORY COMPACTION CRYSTAL VAULT (기억 압축 수정금고 · 3D 8면체)
 // ════════════════════════════════════════════════════════════════
 function renderMemoryVault(ctx, w, h, time, assets, agent) {
-  const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, '#040310');
-  grad.addColorStop(0.58, '#120A2A');
-  grad.addColorStop(0.62, '#070516');
-  grad.addColorStop(1, '#020208');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, w, h);
-
-  // Starfield dome
-  for (let i = 0; i < 42; i++) {
-    const sx = (i * 59.3) % w;
-    const sy = 36 + ((i * 29.7) % (h * 0.45));
-    ctx.fillStyle = `rgba(216, 180, 254, ${0.25 + 0.55 * Math.abs(Math.sin(time * 2 + i))})`;
-    ctx.fillRect(sx, sy, 2, 2);
-  }
-
-  // Mirror water horizon
-  const waterY = Math.round(h * 0.62);
-  ctx.strokeStyle = 'rgba(192, 132, 252, 0.45)';
-  ctx.beginPath(); ctx.moveTo(0, waterY); ctx.lineTo(w, waterY); ctx.stroke();
-
-  // 3 Floating Rotating 3D Octahedron Compaction Crystals!
-  const verts = [[0, -1.1, 0], [0.85, 0, 0], [0, 0, 0.85], [-0.85, 0, 0], [0, 0, -0.85], [0, 1.1, 0]];
-  const edges = [[0,1],[0,2],[0,3],[0,4],[5,1],[5,2],[5,3],[5,4],[1,2],[2,3],[3,4],[4,1]];
-  const crystals = [
-    { ox: -115, oy: -12, col: '#38BDF8', label: 'SESSION #1' },
-    { ox: 0,    oy: -24, col: '#C084FC', label: 'COMPACT CORE' },
-    { ox: 115,  oy: -10, col: '#4ADE80', label: 'SKILL ARCHIVE' }
-  ];
-
-  for (let c = 0; c < crystals.length; c++) {
-    const cr = crystals[c];
-    const angY = time * (0.9 + c * 0.25) + missionInteract.vaultAngle;
-    const bob = Math.sin(time * 2.2 + c * 2) * 5;
-    const pts = verts.map((v) => {
-      const r = rotX(rotY(v, angY), 0.32);
-      const p = project3D(r[0], r[1], r[2], w, h, 145);
-      return p ? { x: p.x + cr.ox, y: p.y + cr.oy + bob } : null;
-    });
-    // Crystal wireframe + reflection in mirror water!
-    for (const mirror of [false, true]) {
-      ctx.strokeStyle = cr.col;
-      ctx.globalAlpha = mirror ? 0.25 : 0.92;
-      ctx.lineWidth = mirror ? 1 : 1.6;
-      for (const [a, b] of edges) {
-        if (!pts[a] || !pts[b]) continue;
-        const y1 = mirror ? waterY + (waterY - pts[a].y) * 0.55 : pts[a].y;
-        const y2 = mirror ? waterY + (waterY - pts[b].y) * 0.55 : pts[b].y;
-        ctx.beginPath(); ctx.moveTo(pts[a].x, y1); ctx.lineTo(pts[b].x, y2); ctx.stroke();
-      }
-    }
-    ctx.globalAlpha = 1;
-    ctx.font = 'bold 6px "JetBrains Mono", monospace';
-    ctx.fillStyle = cr.col;
-    ctx.textAlign = 'center';
-    ctx.fillText(cr.label, w / 2 + cr.ox, waterY - 8);
-  }
-  ctx.textAlign = 'left';
-  drawAgentSprite(ctx, assets, agent, w / 2, waterY + 26, 1.8, 1, 1);
+  // Faceted hexagonal-bipyramid crystal monoliths (flat-shaded, glowing cores), hex obsidian floor, mirror pool.
+  craftMemoryVault(ctx, w, h, time, assets, agent, missionInteract, drawAgentSprite);
 }
 
 // ════════════════════════════════════════════════════════════════
 // 12. HIGGSFIELD MIDNIGHT CINEMA (힉스필드 심야 시사회관 · 팝콘 폭죽)
 // ════════════════════════════════════════════════════════════════
 function renderHiggsCinema(ctx, w, h, time, assets, agent) {
-  ctx.fillStyle = '#09060E';
-  ctx.fillRect(0, 0, w, h);
-
-  // Red velvet curtains flanking cinema screen!
-  ctx.fillStyle = '#7F1D1D';
-  ctx.fillRect(0, 36, 48, h - 90);
-  ctx.fillRect(w - 48, 36, 48, h - 90);
-  ctx.fillStyle = '#991B1B';
-  for (let i = 0; i < 4; i++) {
-    ctx.fillRect(6 + i * 11, 36, 5, h - 90);
-    ctx.fillRect(w - 44 + i * 11, 36, 5, h - 90);
-  }
-
-  // Giant Illuminated Cinema Screen
-  const sx = 56, sy = 44, sw = w - 112, sh = 128;
+  // Velvet curtains, gilt proscenium, real half-res pixel film reels (click = next reel + popcorn).
   const reelColors = [
     ['#0F172A', '#38BDF8', 'HIGGSFIELD MCP PREMIERE'],
     ['#1A0B2E', '#F472B6', 'NEON CYBERPUNK REEL #2'],
     ['#071A12', '#76B900', 'BLACKWELL GPU RENDER'],
     ['#1C1208', '#FACC15', 'DRAGON VFX SHOT #4']
   ];
-  const reel = reelColors[missionInteract.cinemaReel % reelColors.length];
-  ctx.fillStyle = reel[0];
-  ctx.fillRect(sx, sy, sw, sh);
-  ctx.strokeStyle = reel[1];
-  ctx.lineWidth = 2;
-  ctx.strokeRect(sx, sy, sw, sh);
-
-  // Animated movie content inside screen
-  for (let i = 0; i < 12; i++) {
-    const px = sx + 16 + ((i * 33 + time * 44) % (sw - 32));
-    const py = sy + 24 + Math.sin(time * 3 + i) * 34 + 30;
-    ctx.fillStyle = i % 2 === 0 ? reel[1] : '#FEF08A';
-    ctx.fillRect(px, py, 8, 5);
-  }
-  ctx.font = 'bold 9px "Press Start 2P", monospace';
-  ctx.fillStyle = '#FFFFFF';
-  ctx.textAlign = 'center';
-  ctx.fillText(reel[2], w / 2, sy + 64);
-  ctx.font = 'bold 7px "JetBrains Mono", monospace';
-  ctx.fillStyle = '#FEF08A';
-  ctx.fillText('▶ CLICK SCREEN TO SWITCH REEL & POP POPCORN!', w / 2, sy + 88);
-  ctx.textAlign = 'left';
-
-  // Volumetric projector beam cone from top center
-  ctx.save();
-  ctx.fillStyle = 'rgba(254, 240, 138, 0.08)';
-  ctx.beginPath();
-  ctx.moveTo(w / 2 - 8, 0); ctx.lineTo(w / 2 + 8, 0);
-  ctx.lineTo(sx + sw, sy + sh); ctx.lineTo(sx, sy + sh);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-
-  // Theater seats row + silhouettes (Agents + Jensen's huge head in back row!)
-  const seatY = h - 76;
-  ctx.fillStyle = '#450A0A';
-  ctx.fillRect(0, seatY, w, 76);
-  for (let r = 0; r < 9; r++) {
-    ctx.fillStyle = '#7F1D1D';
-    ctx.fillRect(22 + r * 46, seatY + 8, 34, 28);
-  }
-  drawAgentSprite(ctx, assets, agent, 148, seatY + 10, 1.7, 1, 1);
-  // Popcorn particles popping!
-  if (missionInteract.popcornTimer > 0) {
-    missionInteract.popcornTimer = Math.max(0, missionInteract.popcornTimer - 0.016);
-    for (let p = 0; p < 14; p++) {
-      const px = 80 + ((p * 37) % (w - 160));
-      const py = seatY - Math.abs(Math.sin(time * 9 + p)) * 42;
-      ctx.fillStyle = '#FEF9C3';
-      ctx.fillRect(px, py, 4, 4);
-    }
-  }
+  craftHiggsCinema(ctx, w, h, time, assets, agent, missionInteract, drawAgentSprite, reelColors);
 }
 
 // ════════════════════════════════════════════════════════════════
 // 13. MCP & SKILL TOOL ARMORY (패키지·MCP 대여소 & 컨베이어 공방)
 // ════════════════════════════════════════════════════════════════
 function renderToolArmory(ctx, w, h, time, assets, agent) {
-  ctx.fillStyle = '#0B111C';
-  ctx.fillRect(0, 0, w, h);
-
-  // Steel wall shelves with glowing MCP cartridges & SKILL.md books
-  for (let row = 0; row < 2; row++) {
-    const sy = 56 + row * 48;
-    ctx.fillStyle = '#1E293B';
-    ctx.fillRect(24, sy + 24, w - 48, 6);
-    const items = ['SKILL.md', 'MCP:3D', 'HIGGS', 'SQLITE', 'THREE.JS', 'GIT', 'BASH', 'VISION'];
-    for (let i = 0; i < 8; i++) {
-      const ix = 34 + i * 48;
-      const col = ['#76B900', '#38BDF8', '#FB923C', '#C084FC'][((i + row) % 4)];
-      ctx.fillStyle = '#0F172A';
-      ctx.fillRect(ix, sy, 36, 24);
-      ctx.strokeStyle = col;
-      ctx.strokeRect(ix + 0.5, sy + 0.5, 35, 23);
-      ctx.fillStyle = col;
-      ctx.font = 'bold 5px "JetBrains Mono", monospace';
-      ctx.fillText(items[(i + row * 3) % items.length], ix + 4, sy + 14);
-    }
-  }
-
-  // Animated Conveyor Belt carrying glowing packages & origami cranes!
-  const beltY = h - 84;
-  ctx.fillStyle = '#1E293B';
-  ctx.fillRect(0, beltY, w, 24);
-  ctx.fillStyle = '#334155';
-  for (let i = 0; i < 18; i++) {
-    const bx = ((i * 28 + time * 46) % (w + 28)) - 28;
-    ctx.fillRect(bx, beltY + 3, 14, 18);
-  }
-  for (let p = 0; p < 5; p++) {
-    const px = ((p * 96 + time * 46) % (w + 40)) - 20;
-    ctx.fillStyle = ['#F59E0B', '#38BDF8', '#4ADE80', '#A855F7', '#F43F5E'][p];
-    ctx.fillRect(px, beltY - 16, 18, 16);
-    ctx.fillStyle = '#FEF08A';
-    ctx.fillRect(px + 7, beltY - 16, 4, 16);
-  }
-
-  drawAgentSprite(ctx, assets, agent, w / 2, beltY + 34, 1.9, [0,1,2,1][Math.floor(time * 4) % 4], 1);
+  // Riveted steel cabinet with glass display bays + pixel skill icons + LED status, roller conveyor of 3D crates.
+  craftToolArmory(ctx, w, h, time, assets, agent, missionInteract, drawAgentSprite);
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -1813,82 +1518,8 @@ function renderNightRoof(ctx, w, h, time, assets, agent) {
 // 15. WIZARD MAGIC ACADEMY GREAT HALL (마법 학원 · 해리포터 빗자루 & 스니치!)
 // ════════════════════════════════════════════════════════════════
 function renderMagicAcademy(ctx, w, h, time, assets, agent) {
-  const sky = ctx.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0, '#0B0820');
-  sky.addColorStop(0.55, '#1D1438');
-  sky.addColorStop(1, '#261A18');
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, w, h);
-
-  // Gothic arched starry stained-glass windows
-  for (let i = 0; i < 4; i++) {
-    const wx = 44 + i * 102;
-    ctx.fillStyle = '#12183B';
-    ctx.fillRect(wx, 48, 52, 108);
-    ctx.strokeStyle = '#D97706';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(wx, 48, 52, 108);
-  }
-
-  // Floating Magical Wax Candles!
-  for (let i = 0; i < 14; i++) {
-    const cx = 28 + i * 31;
-    const cy = 58 + (i % 3) * 18 + Math.sin(time * 2.4 + i) * 6;
-    ctx.fillStyle = '#FEF3C7';
-    ctx.fillRect(cx, cy, 4, 12);
-    ctx.fillStyle = '#FACC15';
-    ctx.fillRect(cx + 1, cy - 5, 2, 5);
-    ctx.fillStyle = 'rgba(254, 240, 138, 0.22)';
-    ctx.beginPath(); ctx.arc(cx + 2, cy - 3, 9, 0, Math.PI * 2); ctx.fill();
-  }
-
-  // Harry Potter Wizard flying across on broomstick chasing Golden Snitch!
-  const wizX = ((time * 88) % (w + 90)) - 45;
-  const wizY = 98 + Math.sin(time * 3.4) * 18;
-  // Broomstick
-  ctx.fillStyle = '#92400E';
-  ctx.fillRect(wizX - 18, wizY + 6, 36, 3);
-  ctx.fillStyle = '#F59E0B';
-  ctx.fillRect(wizX - 24, wizY + 4, 8, 7);
-  // Wizard cloak + Gryffindor red-gold scarf + round glasses!
-  ctx.fillStyle = '#1E1B4B';
-  ctx.fillRect(wizX - 4, wizY - 8, 10, 14);
-  ctx.fillStyle = '#DC2626';
-  ctx.fillRect(wizX - 10, wizY - 4, 12, 3);
-  ctx.fillStyle = '#FACC15';
-  ctx.fillRect(wizX - 7, wizY - 4, 3, 3);
-  ctx.fillStyle = '#FDE68A';
-  ctx.fillRect(wizX - 2, wizY - 14, 7, 6);
-  ctx.fillStyle = '#0F172A'; // Round glasses
-  ctx.fillRect(wizX + 1, wizY - 12, 3, 2);
-
-  // Winged Golden Snitch ahead of wizard!
-  const snX = wizX + 46 + Math.sin(time * 9) * 8;
-  const snY = wizY - 8 + Math.cos(time * 11) * 9;
-  const wing = Math.sin(time * 30) * 5;
-  ctx.fillStyle = '#FACC15';
-  ctx.beginPath(); ctx.arc(snX, snY, 4, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#FFFFFF';
-  ctx.beginPath();
-  ctx.moveTo(snX - 4, snY); ctx.lineTo(snX - 11, snY - wing);
-  ctx.moveTo(snX + 4, snY); ctx.lineTo(snX + 11, snY - wing);
-  ctx.stroke();
-
-  // Banquet Floor + Agent casting spells!
-  const floorY = h - 68;
-  ctx.fillStyle = '#33221A';
-  ctx.fillRect(0, floorY, w, 68);
-  drawAgentSprite(ctx, assets, agent, w / 2, floorY + 8, 2.0, 3 + (Math.floor(time * 5) % 2), 0);
-
-  // Interactive spell sparks
-  for (let i = missionInteract.magicSparks.length - 1; i >= 0; i--) {
-    const sp = missionInteract.magicSparks[i];
-    sp.t -= 0.025;
-    if (sp.t <= 0) { missionInteract.magicSparks.splice(i, 1); continue; }
-    ctx.strokeStyle = `rgba(250, 204, 21, ${sp.t})`;
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(sp.x, sp.y, (1 - sp.t) * 34, 0, Math.PI * 2); ctx.stroke();
-  }
+  // Hand-pixel great hall: stone bricks, gilded portraits, gothic moon windows, candle glow pools.
+  craftMagicAcademy(ctx, w, h, time, assets, agent, missionInteract, drawAgentSprite);
 }
 
 // ============================================================================
@@ -1951,7 +1582,7 @@ function renderFourDgsLab(ctx, w, h, time, assets, agent) {
     ctx.fillStyle = '#0F172A';
     ctx.fillRect(camX - 5, camY - 3, 10, 6);
     ctx.strokeStyle = '#38BDF8';
-    ctx.strokeRect(camX - 5, camY - 3, 10, 6);
+    pixelFrame(ctx, camX - 5, camY - 3, 10, 6);
     ctx.fillStyle = '#22D3EE';
     ctx.fillRect(camX - 2, camY - 1, 3, 2);
   }
@@ -2065,19 +1696,15 @@ function renderFourDgsLab(ctx, w, h, time, assets, agent) {
   }
   ctx.restore();
 
-  // Right-side 4DGS Volumetric Telemetry HUD Panel
+  // Right-side 4DGS Volumetric Telemetry HUD Panel (Sculpted 3D 9-slice brass housing!)
   const px = w - 134, py = 46, pw = 124, ph = 148;
-  ctx.fillStyle = 'rgba(7, 13, 28, 0.9)';
-  ctx.fillRect(px, py, pw, ph);
-  ctx.strokeStyle = '#38BDF8';
-  ctx.lineWidth = 1.2;
-  ctx.strokeRect(px + 0.5, py + 0.5, pw - 1, ph - 1);
+  drawHudPlaque(ctx, px - 2, py - 2, pw + 4, ph + 4, { corner: 8, accent: '#38BDF8' });
 
   ctx.fillStyle = '#7DD3FC';
-  ctx.font = 'bold 7px "JetBrains Mono", monospace';
+  ctx.font = 'bold 7px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
   ctx.fillText('✨ 4DGS ENGINE v2.4', px + 7, py + 13);
   ctx.fillStyle = '#FACC15';
-  ctx.font = 'bold 6.5px "JetBrains Mono", monospace';
+  ctx.font = 'bold 6.5px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
   ctx.fillText(presetNames[preset], px + 7, py + 26);
 
   const metrics = [
@@ -2089,7 +1716,7 @@ function renderFourDgsLab(ctx, w, h, time, assets, agent) {
   metrics.forEach(([k, v, c, pct], idx) => {
     const my = py + 38 + idx * 22;
     ctx.fillStyle = '#94A3B8';
-    ctx.font = 'bold 5.8px "JetBrains Mono", monospace';
+    ctx.font = 'bold 5.8px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
     ctx.fillText(k, px + 7, my);
     ctx.fillStyle = '#F8FAFC';
     ctx.fillText(v, px + 56, my);
@@ -2108,7 +1735,7 @@ function renderFourDgsLab(ctx, w, h, time, assets, agent) {
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(px + 6 + Math.round((pw - 14) * t4d), sy - 2, 3, 10);
   ctx.fillStyle = '#94A3B8';
-  ctx.font = '5.5px "JetBrains Mono", monospace';
+  ctx.font = '5.5px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
   ctx.fillText('클릭: 4D 모델 전환', px + 7, py + 144);
 
   // Agent operating holographic console in foreground-left
@@ -2236,9 +1863,9 @@ function renderSeasideHill(ctx, w, h, time, assets, agent) {
   ctx.fillRect(gx, gy, gw, gh);
   ctx.strokeStyle = sunset ? '#FB923C' : '#38BDF8';
   ctx.lineWidth = 1.2;
-  ctx.strokeRect(gx + 0.5, gy + 0.5, gw - 1, gh - 1);
+  pixelFrame(ctx, gx + 0.5, gy + 0.5, gw - 1, gh - 1);
   ctx.fillStyle = '#7DD3FC';
-  ctx.font = 'bold 6.8px "JetBrains Mono", monospace';
+  ctx.font = 'bold 6.8px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
   ctx.fillText('🌊 SCENE G · G01 기준 측정', gx + 7, gy + 13);
 
   const bars = [
@@ -2258,7 +1885,7 @@ function renderSeasideHill(ctx, w, h, time, assets, agent) {
     ctx.fillRect(gx + 54, by, Math.round(72 * val), 7);
   });
   ctx.fillStyle = '#4ADE80';
-  ctx.font = 'bold 5.8px "JetBrains Mono", monospace';
+  ctx.font = 'bold 5.8px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
   ctx.fillText(sunset ? '🌅 4200K 골든 테스트 (클릭)' : '✔ 인물·배경 G01 톤 일치', gx + 7, gy + 106);
 }
 
@@ -2312,7 +1939,7 @@ function renderPencilVillage(ctx, w, h, time, assets, agent) {
     ctx.fillRect(c.x, c.y, c.bw, c.bh);
     ctx.strokeStyle = '#292524';
     ctx.lineWidth = 1.6;
-    ctx.strokeRect(c.x, c.y, c.bw, c.bh);
+    pixelFrame(ctx, c.x, c.y, c.bw, c.bh);
     // Double sketchy pencil roof
     ctx.beginPath();
     ctx.moveTo(c.x - 6, c.y + 2);
@@ -2325,8 +1952,8 @@ function renderPencilVillage(ctx, w, h, time, assets, agent) {
       ctx.beginPath(); ctx.moveTo(rx, c.y - 1); ctx.lineTo(rx + 4, c.y - 10); ctx.stroke();
     }
     ctx.strokeStyle = '#292524';
-    ctx.strokeRect(c.x + 12, c.y + 14, 12, 12);
-    ctx.strokeRect(c.x + c.bw - 20, c.y + c.bh - 18, 12, 18);
+    pixelFrame(ctx, c.x + 12, c.y + 14, 12, 12);
+    pixelFrame(ctx, c.x + c.bw - 20, c.y + c.bh - 18, 12, 18);
   }
 
   // Giant Animated Pixel Pencil sketching in real time!
@@ -2367,9 +1994,9 @@ function renderPencilVillage(ctx, w, h, time, assets, agent) {
   ctx.fillRect(hx, hy, hw, hh);
   ctx.strokeStyle = '#FACC15';
   ctx.lineWidth = 1.2;
-  ctx.strokeRect(hx + 0.5, hy + 0.5, hw - 1, hh - 1);
+  pixelFrame(ctx, hx + 0.5, hy + 0.5, hw - 1, hh - 1);
   ctx.fillStyle = '#FEF08A';
-  ctx.font = 'bold 6.8px "JetBrains Mono", monospace';
+  ctx.font = 'bold 6.8px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
   ctx.fillText('✏️ SCENE H · H01 연필 톤', hx + 7, hy + 13);
   ctx.fillStyle = '#E7E5E4';
   ctx.font = '6px "Pretendard", sans-serif';
@@ -2378,7 +2005,7 @@ function renderPencilVillage(ctx, w, h, time, assets, agent) {
   ctx.fillText('• 컷 간 채도 편차: Δ 1.4% OK', hx + 7, hy + 54);
   ctx.fillText('• H01 기준 인물·배경 매칭 중', hx + 7, hy + 67);
   ctx.fillStyle = '#4ADE80';
-  ctx.font = 'bold 6px "JetBrains Mono", monospace';
+  ctx.font = 'bold 6px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
   ctx.fillText('✔ FABLE 검수 대기 · 클릭: 스케치', hx + 7, hy + 94);
 }
 
@@ -2386,117 +2013,153 @@ function renderPencilVillage(ctx, w, h, time, assets, agent) {
 // 19) 🎨 G·H TONE GRADING & LAYER EYE-TOGGLE LAB (tone_grading)
 // ============================================================================
 function renderToneGradingLab(ctx, w, h, time, assets, agent) {
-  // Dark Pro Colorist Grading Suite
-  ctx.fillStyle = '#090D16';
+  // Warm Pro Colorist Grading Suite (brighter studio slate instead of flat black!)
+  const suiteBg = ctx.createLinearGradient(0, 0, 0, h);
+  suiteBg.addColorStop(0, '#121a2d');
+  suiteBg.addColorStop(1, '#0b101d');
+  ctx.fillStyle = suiteBg;
   ctx.fillRect(0, 0, w, h);
 
-  // Monitor Frame (Left 2/3): Real-Time BEFORE / AFTER Tone-Grading Wipe!
+  // Monitor Frame (Left 2/3): Real-Time BEFORE / AFTER Tone-Grading Wipe wrapped in 3D 9-slice bezel!
   const mx = 14, my = 44, mw = 264, mh = 136;
-  ctx.fillStyle = '#111827';
-  ctx.fillRect(mx - 3, my - 3, mw + 6, mh + 6);
-  ctx.strokeStyle = '#38BDF8';
-  ctx.lineWidth = 1.4;
-  ctx.strokeRect(mx - 2.5, my - 2.5, mw + 5, mh + 5);
+  drawHudPlaque(ctx, mx - 4, my - 4, mw + 8, mh + 8, { corner: 8, accent: '#e9bc70' });
 
   const wipePct = missionInteract.gradingOldEye
     ? 0.88
     : (0.5 + Math.sin(time * 0.9) * 0.24);
   const splitX = mx + Math.round(mw * wipePct);
 
-  // BEFORE side (ungraded washed-out mismatched tone)
+  // Shared detailed pixel coastal village scenery painter (zero flat grey placeholder rectangles!)
+  const drawVillageStill = (graded) => {
+    // Sky gradient
+    const sky = ctx.createLinearGradient(0, my, 0, my + mh * 0.58);
+    sky.addColorStop(0, graded ? '#0369A1' : '#475569');
+    sky.addColorStop(0.65, graded ? '#38BDF8' : '#64748B');
+    sky.addColorStop(1, graded ? '#FEF3C7' : '#94A3B8');
+    ctx.fillStyle = sky;
+    ctx.fillRect(mx, my, mw, mh * 0.58);
+    // Soft clouds & sun glow
+    ctx.fillStyle = graded ? 'rgba(255, 251, 235, 0.85)' : 'rgba(203, 213, 225, 0.45)';
+    ctx.fillRect(mx + 22, my + 18, 36, 7); ctx.fillRect(mx + 30, my + 13, 20, 6);
+    ctx.fillRect(mx + 184, my + 14, 42, 7); ctx.fillRect(mx + 194, my + 9, 22, 6);
+    // Distant hills
+    ctx.fillStyle = graded ? '#15803D' : '#475569';
+    ctx.fillRect(mx, my + 56, mw, 22);
+    ctx.fillStyle = graded ? '#16A34A' : '#525E70';
+    ctx.fillRect(mx + 14, my + 48, 86, 16);
+    ctx.fillRect(mx + 150, my + 44, 102, 20);
+    // Shimmering ocean & stone promenade foreground
+    const sea = ctx.createLinearGradient(0, my + 74, 0, my + mh);
+    sea.addColorStop(0, graded ? '#0284C7' : '#334155');
+    sea.addColorStop(0.55, graded ? '#0EA5E9' : '#3F4B5C');
+    sea.addColorStop(1, graded ? '#334155' : '#26303E');
+    ctx.fillStyle = sea;
+    ctx.fillRect(mx, my + 74, mw, mh - 74);
+    ctx.fillStyle = graded ? 'rgba(186, 230, 253, 0.55)' : 'rgba(148, 163, 184, 0.25)';
+    for (let r = 0; r < 5; r++) {
+      const wx = mx + 12 + ((r * 54 + Math.floor(time * 8)) % (mw - 36));
+      ctx.fillRect(wx, my + 82 + (r % 3) * 8, 22, 2);
+    }
+    // Stone terrace deck at bottom
+    ctx.fillStyle = graded ? '#78716C' : '#3B4454';
+    ctx.fillRect(mx, my + 104, mw, mh - 104);
+    ctx.fillStyle = graded ? '#A8A29E' : '#4B5563';
+    ctx.fillRect(mx, my + 104, mw, 3);
+    // Cottage 1 (Left — terracotta gabled roof, arched windows, warm interior glow)
+    ctx.fillStyle = graded ? '#FEF3C7' : '#7C8797';
+    ctx.fillRect(mx + 26, my + 54, 58, 50);
+    ctx.fillStyle = graded ? '#E7D5A8' : '#647081';
+    ctx.fillRect(mx + 74, my + 54, 10, 50); // right wall shadow
+    ctx.fillStyle = graded ? '#C2410C' : '#475569';
+    ctx.fillRect(mx + 20, my + 46, 70, 10);
+    ctx.fillStyle = graded ? '#EA580C' : '#586475';
+    ctx.fillRect(mx + 28, my + 39, 54, 8);
+    ctx.fillStyle = graded ? '#FDE047' : '#94A3B8';
+    ctx.fillRect(mx + 34, my + 66, 12, 14);
+    ctx.fillRect(mx + 54, my + 66, 12, 14);
+    ctx.fillStyle = graded ? '#78350F' : '#334155';
+    ctx.fillRect(mx + 44, my + 86, 12, 18); // timber door
+    // Cottage 2 (Right — sunlit stucco villa with chimney & balcony)
+    ctx.fillStyle = graded ? '#FFFBEB' : '#8591A1';
+    ctx.fillRect(mx + 158, my + 48, 72, 56);
+    ctx.fillStyle = graded ? '#E2E8F0' : '#6C7888';
+    ctx.fillRect(mx + 218, my + 48, 12, 56);
+    ctx.fillStyle = graded ? '#B91C1C' : '#475569';
+    ctx.fillRect(mx + 152, my + 40, 84, 10);
+    ctx.fillStyle = graded ? '#DC2626' : '#5B6778';
+    ctx.fillRect(mx + 162, my + 33, 64, 8);
+    ctx.fillStyle = graded ? '#38BDF8' : '#94A3B8';
+    ctx.fillRect(mx + 170, my + 60, 14, 14);
+    ctx.fillRect(mx + 194, my + 60, 14, 14);
+    ctx.fillStyle = graded ? '#15803D' : '#475569';
+    ctx.fillRect(mx + 144, my + 68, 10, 36); // cypress tree
+    drawAgentSprite(ctx, assets, agent, mx + 122, my + 98, 1.5, 1, 0);
+  };
+
+  // BEFORE side (ungraded washed-out cool flat tone)
   ctx.save();
   ctx.beginPath(); ctx.rect(mx, my, splitX - mx, mh); ctx.clip();
-  ctx.fillStyle = '#64748B';
-  ctx.fillRect(mx, my, mw, mh * 0.52);
-  ctx.fillStyle = '#475569';
-  ctx.fillRect(mx, my + mh * 0.52, mw, mh * 0.48);
-  ctx.fillStyle = '#94A3B8';
-  ctx.fillRect(mx + 34, my + 50, 56, 48);
-  ctx.fillRect(mx + 148, my + 44, 62, 54);
-  drawAgentSprite(ctx, assets, agent, mx + 122, my + 98, 1.5, 1, 0);
+  drawVillageStill(false);
   ctx.restore();
 
-  // AFTER side (rich G·H matched warm-sea tone!)
+  // AFTER side (rich warm golden-hour G·H graded tone!)
   ctx.save();
   ctx.beginPath(); ctx.rect(splitX, my, mx + mw - splitX, mh); ctx.clip();
-  const afterSky = ctx.createLinearGradient(0, my, 0, my + mh * 0.55);
-  afterSky.addColorStop(0, '#0284C7');
-  afterSky.addColorStop(1, '#BAE6FD');
-  ctx.fillStyle = afterSky;
-  ctx.fillRect(mx, my, mw, mh * 0.55);
-  ctx.fillStyle = '#0EA5E9';
-  ctx.fillRect(mx, my + mh * 0.55, mw, mh * 0.45);
-  ctx.fillStyle = '#FEF3C7';
-  ctx.fillRect(mx + 34, my + 50, 56, 48);
-  ctx.fillStyle = '#EA580C';
-  ctx.fillRect(mx + 30, my + 42, 64, 10);
-  ctx.fillStyle = '#F8FAFC';
-  ctx.fillRect(mx + 148, my + 44, 62, 54);
-  ctx.fillStyle = '#DC2626';
-  ctx.fillRect(mx + 144, my + 36, 70, 10);
-  drawAgentSprite(ctx, assets, agent, mx + 122, my + 98, 1.5, 1, 0);
+  drawVillageStill(true);
   ctx.restore();
 
   // Glowing Wipe Handle Divider
   ctx.fillStyle = '#FACC15';
   ctx.fillRect(splitX - 1, my, 2, mh);
-  ctx.fillStyle = '#0F172A';
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
   ctx.fillRect(mx + 4, my + 4, 66, 12);
-  ctx.fillStyle = '#94A3B8';
-  ctx.font = 'bold 5.8px "JetBrains Mono", monospace';
+  ctx.fillStyle = '#CBD5E1';
+  ctx.font = 'bold 5.8px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
   ctx.fillText('BEFORE 원본', mx + 8, my + 12);
-  ctx.fillStyle = '#0F172A';
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
   ctx.fillRect(mx + mw - 74, my + 4, 70, 12);
-  ctx.fillStyle = '#4ADE80';
+  ctx.fillStyle = '#FDE68A';
   ctx.fillText('AFTER G·H보정', mx + mw - 70, my + 12);
 
-  // Right Panel: Photoshop/AE Layer Stack ("예전 레이어는 눈만 끕니다 + 새 이름 저장")
-  const lx = 290, ly = 44, lw = 146, lh = 136;
-  ctx.fillStyle = '#111827';
-  ctx.fillRect(lx, ly, lw, lh);
-  ctx.strokeStyle = '#6366F1';
-  ctx.strokeRect(lx + 0.5, ly + 0.5, lw - 1, lh - 1);
-  ctx.fillStyle = '#A5B4FC';
-  ctx.font = 'bold 6.5px "JetBrains Mono", monospace';
-  ctx.fillText('📚 LAYERS · 새 이름 저장', lx + 6, ly + 13);
+  // Right Panel: 3D 9-Slice Colorist Layer Stack (Crisp larger readable text!)
+  const lx = 286, ly = 44, lw = 150, lh = 136;
+  drawHudPlaque(ctx, lx - 2, ly - 2, lw + 4, lh + 4, { corner: 8, accent: '#a78bfa' });
+  ctx.fillStyle = '#FDE68A';
+  ctx.font = 'bold 8px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
+  ctx.fillText('📚 LAYERS', lx + 8, ly + 15);
 
   const layers = [
-    { eye: true,  name: 'GH_ToneMatch_v2_NEW', col: '#22D3EE', tag: 'ACTIVE' },
-    { eye: true,  name: 'Character_Skin_LUT',  col: '#4ADE80', tag: 'MATCH' },
-    { eye: missionInteract.gradingOldEye, name: 'OLD_Base_Layer (원본)', col: '#64748B', tag: missionInteract.gradingOldEye ? 'ON' : 'EYE OFF' }
+    { eye: true,  name: 'GH_ToneMatch_v2', col: '#38BDF8' },
+    { eye: true,  name: 'Skin_LUT_Match',  col: '#E9BC70' },
+    { eye: missionInteract.gradingOldEye, name: 'OLD_Base (OFF)', col: '#64748B' }
   ];
   layers.forEach((lr, idx) => {
-    const ry = ly + 22 + idx * 24;
-    ctx.fillStyle = lr.eye ? 'rgba(30, 41, 59, 0.95)' : 'rgba(15, 23, 42, 0.55)';
-    ctx.fillRect(lx + 5, ry, lw - 10, 20);
-    ctx.strokeStyle = lr.eye ? lr.col : '#334155';
-    ctx.strokeRect(lx + 5.5, ry + 0.5, lw - 11, 19);
+    const ry = ly + 23 + idx * 24;
+    ctx.fillStyle = lr.eye ? 'rgba(30, 41, 59, 0.94)' : 'rgba(15, 23, 42, 0.55)';
+    ctx.fillRect(lx + 6, ry, lw - 12, 20);
     ctx.fillStyle = lr.eye ? '#FACC15' : '#475569';
-    ctx.font = 'bold 7px sans-serif';
-    ctx.fillText(lr.eye ? '👁' : '✕', lx + 9, ry + 13);
+    ctx.font = 'bold 8.5px sans-serif';
+    ctx.fillText(lr.eye ? '👁' : '✕', lx + 10, ry + 13.5);
     ctx.fillStyle = lr.eye ? '#F8FAFC' : '#64748B';
-    ctx.font = 'bold 5.5px "JetBrains Mono", monospace';
-    ctx.fillText(lr.name, lx + 23, ry + 12);
+    ctx.font = 'bold 7.5px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
+    ctx.fillText(lr.name, lx + 25, ry + 13);
   });
 
-  // Fable Review -> Opus Fix Pipeline Stamp!
-  ctx.fillStyle = 'rgba(34, 197, 94, 0.18)';
-  ctx.fillRect(lx + 6, ly + 98, lw - 12, 30);
-  ctx.strokeStyle = '#4ADE80';
-  ctx.strokeRect(lx + 6.5, ly + 98.5, lw - 13, 29);
-  ctx.fillStyle = '#86EFAC';
-  ctx.font = 'bold 6px "JetBrains Mono", monospace';
-  ctx.fillText('✔ FABLE 검수 → OPUS 수정', lx + 12, ly + 111);
-  ctx.fillStyle = '#CBD5E1';
-  ctx.font = '5.5px "JetBrains Mono", monospace';
-  ctx.fillText('💾 SceneGH_v2_graded.psd', lx + 12, ly + 122);
+  // Verification Stamp (Obsidian + Antique Gold, crisp readable!)
+  ctx.fillStyle = 'rgba(212, 168, 83, 0.16)';
+  ctx.fillRect(lx + 6, ly + 99, lw - 12, 29);
+  ctx.fillStyle = '#E9BC70';
+  ctx.fillRect(lx + 6, ly + 99, lw - 12, 1.5);
+  ctx.fillStyle = '#FDE68A';
+  ctx.font = 'bold 7.5px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
+  ctx.fillText('✔ 톤 매칭 완료', lx + 12, ly + 112);
+  ctx.fillStyle = '#E2E8F0';
+  ctx.font = '600 6.8px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
+  ctx.fillText('SceneGH_v2.psd', lx + 12, ly + 123);
 
-  // Bottom RGB Parade Waveform Scopes
+  // Bottom RGB Parade Waveform Scopes wrapped in 9-slice bezel!
   const wy = 190, wh = 40;
-  ctx.fillStyle = '#0B1120';
-  ctx.fillRect(14, wy, w - 28, wh);
-  ctx.strokeStyle = '#1E293B';
-  ctx.strokeRect(14.5, wy + 0.5, w - 29, wh - 1);
+  drawHudPlaque(ctx, 12, wy - 2, w - 24, wh + 4, { corner: 6 });
   const channels = ['#EF4444', '#22C55E', '#38BDF8'];
   for (let ch = 0; ch < 3; ch++) {
     const bx = 22 + ch * 136;
@@ -2512,36 +2175,35 @@ function renderToneGradingLab(ctx, w, h, time, assets, agent) {
 // 20) 🐍 PYTHON LIVE SCRIPT & TENSOR EXECUTION FORGE (python_forge)
 // ============================================================================
 function renderPythonForge(ctx, w, h, time, assets, agent) {
-  // Deep IDE Midnight Navy Backdrop
+  // Warm Slate-Indigo Studio IDE Backdrop
   const bg = ctx.createLinearGradient(0, 0, 0, h);
-  bg.addColorStop(0, '#071021');
-  bg.addColorStop(1, '#050914');
+  bg.addColorStop(0, '#0f182e');
+  bg.addColorStop(1, '#09101f');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
   // Subtle circuit grid
-  ctx.strokeStyle = 'rgba(59, 130, 246, 0.12)';
+  ctx.strokeStyle = 'rgba(125, 211, 252, 0.09)';
   ctx.lineWidth = 1;
   for (let x = 0; x < w; x += 24) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
   for (let y = 0; y < h; y += 24) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
 
-  // Left: Giant Live Scrolling Python Code IDE Monitor (Fable TOP 3 #3: large crisp 5 lines bound to REAL live task!)
+  // Left: Live Scrolling Python Code IDE Monitor wrapped in 3D 9-slice housing!
   const ix = 14, iy = 42, iw = 252, ih = 142;
-  ctx.fillStyle = '#0B1324';
-  ctx.fillRect(ix, iy, iw, ih);
-  ctx.strokeStyle = '#3B82F6';
-  ctx.lineWidth = 1.4;
-  ctx.strokeRect(ix + 0.5, iy + 0.5, iw - 1, ih - 1);
+  drawHudPlaque(ctx, ix - 2, iy - 2, iw + 4, ih + 4, { corner: 8, accent: '#38BDF8' });
 
   const liveCmd = String(agent?.activity?.detail || 'pipeline_exec.py').slice(0, 26);
   const liveProj = String(agent?.project || 'foundry').replace(/\s+/g, '_').slice(0, 16);
-  const livePct = agent?.eta?.progressPct ?? Math.min(96, Math.max(18, Math.round(agent?.contextPct || 45)));
+  const hasRealProg = Number.isFinite(agent?.eta?.progressPct);
+  const metricTag = hasRealProg
+    ? `PROGRESS ${Math.round(agent.eta.progressPct)}%`
+    : (Number.isFinite(agent?.contextPct) ? `CTX ${Math.round(agent.contextPct)}%` : 'LIVE');
 
   // IDE tab header bound to real live task!
   ctx.fillStyle = '#172554';
   ctx.fillRect(ix + 1, iy + 1, iw - 2, 16);
   ctx.fillStyle = '#FACC15';
-  ctx.font = 'bold 7.8px "JetBrains Mono", monospace';
+  ctx.font = 'bold 7.8px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
   ctx.fillText(`🐍 ${liveCmd.slice(0, 22)} ● RUN`, ix + 7, iy + 12);
 
   const codeLines = [
@@ -2549,7 +2211,7 @@ function renderPythonForge(ctx, w, h, time, assets, agent) {
     ['task',  ` = "${String(agent?.title || 'live_task').slice(0, 18)}"`, '#38BDF8', '#FEF08A'],
     ['step',  ` = "${String(agent?.activity?.label || '실행 중').slice(0, 16)}"`, '#93C5FD', '#86EFAC'],
     ['exec',  `("${liveCmd.slice(0, 20)}")`, '#F59E0B', '#E2E8F0'],
-    ['>>>',   ` PROGRESS ${livePct}% · LIVE`, '#4ADE80', '#A7F3D0']
+    ['>>>',   ` ${metricTag} · ACTIVE`, '#4ADE80', '#A7F3D0']
   ];
   const activeLine = Math.floor(time * 2.0) % codeLines.length;
   codeLines.forEach(([kw, rest, c1, c2], idx) => {
@@ -2559,10 +2221,10 @@ function renderPythonForge(ctx, w, h, time, assets, agent) {
       ctx.fillRect(ix + 3, ly - 13, iw - 6, 17);
     }
     ctx.fillStyle = '#475569';
-    ctx.font = 'bold 7.2px "JetBrains Mono", monospace';
+    ctx.font = 'bold 7.2px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
     ctx.fillText(String(idx + 1).padStart(2, '0'), ix + 6, ly);
     ctx.fillStyle = c1;
-    ctx.font = 'bold 8.4px "JetBrains Mono", monospace';
+    ctx.font = 'bold 8.4px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
     ctx.fillText(kw, ix + 22, ly);
     ctx.fillStyle = c2;
     ctx.fillText(rest, ix + 22 + ctx.measureText(kw).width, ly, iw - 30 - ctx.measureText(kw).width);
@@ -2572,12 +2234,9 @@ function renderPythonForge(ctx, w, h, time, assets, agent) {
     ctx.fillRect(ix + iw - 14, iy + 26 + activeLine * 21, 5, 11);
   }
 
-  // Right: Glowing Dual-Serpent Python Emblem + Animated Data-Flow Tensor Nodes!
+  // Right: Glowing Dual-Serpent Python Emblem + Animated Data-Flow Tensor Nodes (3D 9-slice!)
   const rx = 274, ry = 42, rw = 160, rh = 142;
-  ctx.fillStyle = 'rgba(11, 19, 36, 0.92)';
-  ctx.fillRect(rx, ry, rw, rh);
-  ctx.strokeStyle = '#FACC15';
-  ctx.strokeRect(rx + 0.5, ry + 0.5, rw - 1, rh - 1);
+  drawHudPlaque(ctx, rx - 2, ry - 2, rw + 4, rh + 4, { corner: 8, accent: '#FACC15' });
 
   // Stylized Blue & Yellow Interlocking Pixel Python Emblem pulsing at top-right!
   const pcx = rx + rw / 2, pcy = ry + 34;
@@ -2604,11 +2263,11 @@ function renderPythonForge(ctx, w, h, time, assets, agent) {
     ctx.fillStyle = on ? 'rgba(30, 41, 59, 0.96)' : 'rgba(15, 23, 42, 0.5)';
     ctx.fillRect(rx + 10, sy, rw - 20, 18);
     ctx.strokeStyle = on ? st.col : '#334155';
-    ctx.strokeRect(rx + 10.5, sy + 0.5, rw - 21, 17);
+    pixelFrame(ctx, rx + 10.5, sy + 0.5, rw - 21, 17);
     ctx.fillStyle = on ? st.col : '#64748B';
     ctx.fillRect(rx + 14, sy + 5, 8, 8);
     ctx.fillStyle = on ? '#F8FAFC' : '#64748B';
-    ctx.font = 'bold 6px "JetBrains Mono", monospace';
+    ctx.font = 'bold 6px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
     ctx.fillText(st.lbl, rx + 28, sy + 11.5);
     if (idx === curStage) {
       ctx.fillStyle = '#FACC15';
@@ -2627,16 +2286,34 @@ function renderPythonForge(ctx, w, h, time, assets, agent) {
   ctx.fillStyle = '#020617';
   ctx.fillRect(126, h - 54, w - 140, 26);
   ctx.strokeStyle = '#22C55E';
-  ctx.strokeRect(126.5, h - 53.5, w - 141, 25);
+  pixelFrame(ctx, 126.5, h - 53.5, w - 141, 25);
   ctx.fillStyle = '#4ADE80';
-  ctx.font = 'bold 6.5px "JetBrains Mono", monospace';
-  ctx.fillText(`$ ${liveCmd.slice(0, 28)}  [${livePct}%]`, 132, h - 42);
+  ctx.font = 'bold 6.5px "JetBrains Mono", "Pretendard", "Malgun Gothic", sans-serif';
+  ctx.fillText(`$ ${liveCmd.slice(0, 28)}  [${metricTag}]`, 132, h - 42);
   ctx.fillStyle = '#94A3B8';
-  ctx.fillText(`stdout: ${String(agent?.activity?.label || 'executing live task').slice(0, 38)}`, 132, h - 32);
+  ctx.fillText(`task: ${String(agent?.activity?.label || 'executing live task').slice(0, 38)}`, 132, h - 32);
 }
 
 // Unified Mission Stage Dispatcher (works both Full-Screen AND as a PiP Action Cam!)
+
+// Crash guard: one broken scene must never kill the office tick / PiP / popup rAF loops.
 export function renderMissionScene(ctx, w, h, missionKey, time, assets, agent, showBanner = true) {
+  guardedRender(ctx, 'mission:' + missionKey, w, h, () => _renderMissionSceneImpl(ctx, w, h, missionKey, time, assets, agent, showBanner));
+}
+
+function _renderMissionSceneImpl(ctx, w, h, missionKey, time, assets, agent, showBanner = true) {
+  // HD-2D PBR diorama: when {missionKey}_bg.jpg exists, render the lit plate at full resolution;
+  // otherwise fall through to the crisp pixel world below.
+  if (hasHd2dAsset(missionKey) && renderHd2dStage(ctx, w, h, missionKey, time, assets, agent)) {
+    if (showBanner) {
+      ctx.save();
+      ctx.scale(w / 448, h / 272); // HUD layout is authored in 448×272 mission space
+      drawMissionBanner(ctx, 448, 272, missionKey, agent, time);
+      drawMissionToast(ctx, 448);
+      ctx.restore();
+    }
+    return;
+  }
   if (missionKey === 'tower') {
     renderTowerCutaway(ctx, w, h, time, assets, agent, showBanner);
     return;
@@ -2718,20 +2395,7 @@ export function renderMissionScene(ctx, w, h, missionKey, time, assets, agent, s
   }
   if (showBanner) {
     drawMissionBanner(ctx, w, h, missionKey, agent, time);
-
-    // Interactive toast feedback
-    if (missionInteract.lastToastTimer > 0) {
-      missionInteract.lastToastTimer = Math.max(0, missionInteract.lastToastTimer - 0.016);
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-      ctx.fillRect(w / 2 - 90, 44, 180, 16);
-      ctx.strokeStyle = '#FACC15';
-      ctx.strokeRect(w / 2 - 90, 44, 180, 16);
-      ctx.fillStyle = '#FEF08A';
-      ctx.font = 'bold 7px "JetBrains Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(missionInteract.lastToast, w / 2, 55);
-      ctx.textAlign = 'left';
-    }
+    drawMissionToast(ctx, w); // 9-slice brass toast (interactive feedback)
   }
   ctx.restore();
 }

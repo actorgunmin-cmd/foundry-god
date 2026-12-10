@@ -17,6 +17,10 @@
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@700;800&family=Press+Start+2P&display=swap"
       rel="stylesheet"
     />
+    <!-- Korean body (Pretendard) + Korean pixel display (Galmuri, OFL) — no tofu on any OS -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@2.39.3/dist/galmuri.css" />
+    <link rel="stylesheet" href="/tokens.css" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
@@ -40,9 +44,18 @@
               </div>
               <div class="kairo-gem-row">
                 <span class="kairo-gem-pill green" title="에이전트 가동률">⚡ <em id="tel-load">24%</em></span>
-                <span class="kairo-gem-pill blue" title="컨텍스트 사용량">🧠 <em id="tel-ctx">32%</em></span>
+                <span class="kairo-gem-pill blue" title="컨텍스트 사용량" hidden>🧠 <em id="tel-ctx"></em></span>
                 <span class="kairo-gem-pill amber hide-mobile" title="토큰 속도">🔥 <em id="tel-tok">12%</em></span>
               </div>
+            </div>
+            <span id="agents-count" class="project-agent-count">프로젝트 0 · 에이전트 0 (서브 0)</span>
+            <!-- Minimalist Visualizer Controls (Top-Right: ONLY 5 essential controls, zero game clutter!) -->
+            <div class="stage-controls">
+              <button class="kairo-mini-btn active" id="btn-autocut" title="자동 라이브 연출 ON/OFF (1/2/3분할 · 세부 컷 자동 전환)">📡</button>
+              <button class="kairo-mini-btn profile-btn" id="btn-profile" title="AI 학습환경 · 도메인 레벨 연동">🧬</button>
+              <button class="kairo-mini-btn active hide-mobile" id="btn-chime" title="알림 사운드 ON/OFF">🔔</button>
+              <button class="kairo-mini-btn active hide-mobile" id="btn-hud" title="에이전트 패널 (H)">◫</button>
+              <button class="kairo-mini-btn hide-mobile" id="btn-full" title="전체화면 (F)">⛶</button>
             </div>
           </header>
 
@@ -57,14 +70,6 @@
               <span class="diag-text" id="diag-text"></span>
             </div>
 
-            <!-- Minimalist Visualizer Controls (Top-Right: ONLY 5 essential controls, zero game clutter!) -->
-            <div class="float-top-right">
-              <button class="kairo-mini-btn active" id="btn-autocut" title="자동 라이브 연출 ON/OFF (1/2/3분할 · 세부 컷 자동 전환)">📡</button>
-              <button class="kairo-mini-btn profile-btn" id="btn-profile" title="AI 학습환경 · 도메인 레벨 연동">🧬</button>
-              <button class="kairo-mini-btn active hide-mobile" id="btn-chime" title="알림 사운드 ON/OFF">🔔</button>
-              <button class="kairo-mini-btn active hide-mobile" id="btn-hud" title="에이전트 패널 (H)">◫</button>
-              <button class="kairo-mini-btn hide-mobile" id="btn-full" title="전체화면 (F)">⛶</button>
-            </div>
 
             <!-- Hidden power badge kept for zero-break compatibility -->
             <div class="kairo-power-badge hidden" id="telemetry-bar">
@@ -137,7 +142,7 @@
               <div class="zi-head">
                 <div class="zi-title-wrap">
                   <span class="zi-badge" id="zi-badge">⑫</span>
-                  <span class="zi-title" id="zi-title">VFX 시사실 "SHOHEI SCREEN"</span>
+                  <span class="zi-title" id="zi-title">VFX 시사실 · PREMIERE SCREEN</span>
                 </div>
                 <button class="inspector-close" id="zi-close" title="닫기 (Esc)">✕</button>
               </div>
@@ -195,32 +200,44 @@
                   <button class="kairo-chip weather-chip" data-weather="sunny">☀️ 쾌청</button>
                 </div>
                 <div class="tray-group hidden" data-tray="worlds" id="world-ribbon">
-                  <button class="kairo-chip world-chip active" data-world="hq">🏢 GPU 본사</button>
-                  <button class="kairo-chip world-chip" data-world="tower">🏬 3층 AI 타워</button>
-                  <button class="kairo-chip world-chip" data-world="fantasy_realm">🏰 판타지 왕국 (던전·여관·훈련장)</button>
-                  <button class="kairo-chip world-chip" data-world="robot_factory">🤖 메카 로봇 공장</button>
-                  <button class="kairo-chip world-chip micro-chip" data-world="micro_stage">🎲 166종 마이크로 씬</button>
-                  <button class="kairo-chip world-chip auto-chip" data-world="auto">🎬 오토캠</button>
-                  <button class="kairo-chip world-chip" data-world="bug_arena">👾 버그 투기장</button>
-                  <button class="kairo-chip world-chip" data-world="magic_academy">🪄 마법 학원</button>
-                  <button class="kairo-chip world-chip" data-world="higgs_cinema">🎥 힉스필드 극장</button>
-                  <button class="kairo-chip world-chip" data-world="memory_vault">💎 기억 수정금고</button>
-                  <button class="kairo-chip world-chip" data-world="tool_armory">📦 MCP 무기고</button>
-                  <button class="kairo-chip world-chip" data-world="night_roof">🏕️ 옥상 모닥불</button>
-                  <button class="kairo-chip world-chip" data-world="vfx_roto">🎬 VFX 로토</button>
-                  <button class="kairo-chip world-chip" data-world="python_forge">🐍 파이썬 랩</button>
-                  <button class="kairo-chip world-chip" data-world="four_dgs">✨ 4DGS 스플랫 랩</button>
-                  <button class="kairo-chip world-chip" data-world="seaside_hill">🌊 꼭대기 마을 (G)</button>
-                  <button class="kairo-chip world-chip" data-world="pencil_village">✏️ 연필 마을 (H)</button>
-                  <button class="kairo-chip world-chip" data-world="tone_grading">🎨 G·H 톤 그레이딩실</button>
-                  <button class="kairo-chip world-chip" data-world="paper_hill">🌸 종이꽃 언덕</button>
-                  <button class="kairo-chip world-chip" data-world="audio_studio">🎧 CR77 사운드</button>
-                  <button class="kairo-chip world-chip" data-world="seoul_noir">🕵️ 서울 느와르</button>
-                  <button class="kairo-chip world-chip" data-world="skill_3d">🧊 3D 스킬 포지</button>
-                  <button class="kairo-chip world-chip" data-world="first_person">👁️ 1인칭 다이브</button>
-                  <button class="kairo-chip world-chip" data-world="space">🚀 우주 탐사선</button>
-                  <button class="kairo-chip world-chip" data-world="tesla">🚗 테슬라 고속도로</button>
-                  <button class="kairo-chip world-chip" data-world="github">🐙 깃허브 도크</button>
+                  <div class="world-explorer-tabs" id="world-explorer-tabs">
+                    <input type="search" class="tray-search" id="world-explorer-search" placeholder="🔍 239종 공간·씬 검색..." />
+                    <button class="tray-tab active" data-wtab="worlds">🌐 전용 월드 (26)</button>
+                    <button class="tray-tab" data-wtab="micro">🎲 166종 마이크로 씬</button>
+                    <button class="tray-tab" data-wtab="sim">⛈️ 시뮬레이션 (13)</button>
+                    <button class="tray-tab" data-wtab="cameo">🌟 카메오 (15)</button>
+                    <button class="tray-tab" data-wtab="islands">🏝️ 천공 군도 (13)</button>
+                    <button class="tray-tab" data-wtab="splits">🎬 라이브 분할 (6)</button>
+                  </div>
+                  <div class="world-explorer-subbar hidden" id="world-explorer-subbar"></div>
+                  <div class="world-explorer-grid" id="world-explorer-static">
+                    <button class="kairo-chip world-chip active" data-world="hq">🏢 GPU 본사</button>
+                    <button class="kairo-chip world-chip" data-world="tower">🏬 3층 AI 타워</button>
+                    <button class="kairo-chip world-chip" data-world="fantasy_realm">🏰 판타지 왕국</button>
+                    <button class="kairo-chip world-chip" data-world="robot_factory">🤖 메카 로봇 공장</button>
+                    <button class="kairo-chip world-chip auto-chip" data-world="auto">🎬 오토캠</button>
+                    <button class="kairo-chip world-chip" data-world="bug_arena">👾 버그 투기장</button>
+                    <button class="kairo-chip world-chip" data-world="magic_academy">🪄 마법 학원</button>
+                    <button class="kairo-chip world-chip" data-world="higgs_cinema">🎥 시네마 극장</button>
+                    <button class="kairo-chip world-chip" data-world="memory_vault">💎 기억 수정금고</button>
+                    <button class="kairo-chip world-chip" data-world="tool_armory">📦 MCP 무기고</button>
+                    <button class="kairo-chip world-chip" data-world="night_roof">🏕️ 옥상 모닥불</button>
+                    <button class="kairo-chip world-chip" data-world="vfx_roto">🎬 VFX 로토</button>
+                    <button class="kairo-chip world-chip" data-world="python_forge">🐍 파이썬 랩</button>
+                    <button class="kairo-chip world-chip" data-world="four_dgs">✨ 4DGS 스플랫 랩</button>
+                    <button class="kairo-chip world-chip" data-world="seaside_hill">🌊 꼭대기 마을 (G)</button>
+                    <button class="kairo-chip world-chip" data-world="pencil_village">✏️ 연필 마을 (H)</button>
+                    <button class="kairo-chip world-chip" data-world="tone_grading">🎨 G·H 톤 그레이딩실</button>
+                    <button class="kairo-chip world-chip" data-world="paper_hill">🌸 종이꽃 언덕</button>
+                    <button class="kairo-chip world-chip" data-world="audio_studio">🎧 CR77 사운드</button>
+                    <button class="kairo-chip world-chip" data-world="seoul_noir">🕵️ 서울 느와르</button>
+                    <button class="kairo-chip world-chip" data-world="skill_3d">🧊 3D 스킬 포지</button>
+                    <button class="kairo-chip world-chip" data-world="first_person">👁️ 1인칭 다이브</button>
+                    <button class="kairo-chip world-chip" data-world="space">🚀 우주 탐사선</button>
+                    <button class="kairo-chip world-chip" data-world="tesla">🚗 테슬라 고속도로</button>
+                    <button class="kairo-chip world-chip" data-world="github">🐙 깃허브 도크</button>
+                  </div>
+                  <div class="world-explorer-grid hidden" id="world-explorer-dynamic"></div>
                 </div>
               </div>
             </div>
@@ -233,7 +250,7 @@
             <span class="kairo-ticker-text" id="kairo-ticker-text">파운드리 가동 중 — 실시간 에이전트 작업과 원인을 표시합니다!</span>
           </div>
           <div class="project-progress-strip" id="project-progress-strip">
-            <span class="proj-strip-label">📊 프로젝트 진척도</span>
+            <span class="proj-strip-label">프로젝트 가동</span>
             <div class="proj-bars-wrap" id="proj-bars-wrap"></div>
           </div>
 
@@ -267,14 +284,13 @@
           </div>
 
           <div class="mobile-tabs" id="mobile-tabs">
-            <button class="mobile-tab active" data-tab="agents">🤖 사도들 (<span id="agents-count-mob">0</span>)</button>
+            <button class="mobile-tab active" data-tab="agents">🤖 프로젝트</button>
             <button class="mobile-tab" data-tab="feed">⚡ 실시간 로그</button>
           </div>
 
           <div class="hud-section agents-section active-mobile" id="sec-agents">
             <div class="section-head">
-              <span>🤖 3F클로드 · 2F코덱스 · 1F지피티 · 마린</span>
-              <span class="section-sub" id="agents-count">0명</span>
+              <span>🤖 프로젝트</span>
             </div>
             <div class="agent-list" id="agent-list"></div>
           </div>

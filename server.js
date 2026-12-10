@@ -305,7 +305,7 @@ function collectRecentJsonl(rootDir, maxDepth = 3, maxFiles = 10) {
     for (const e of entries) {
       const full = path.join(dir, e.name);
       if (e.isDirectory()) {
-        if (e.name === 'node_modules' || e.name.startsWith('.git') || e.name === 'subagents') continue;
+        if (e.name === 'node_modules' || e.name.startsWith('.git')) continue;
         walk(full, depth + 1);
       } else if (e.isFile() && e.name.endsWith('.jsonl')) {
         try {
@@ -317,7 +317,36 @@ function collectRecentJsonl(rootDir, maxDepth = 3, maxFiles = 10) {
   };
   walk(rootDir, 0);
   found.sort((a, b) => b.mtimeMs - a.mtimeMs);
-  return found.slice(0, maxFiles);
+  const roots = found.filter((f) => path.basename(path.dirname(f.path)) !== 'subagents');
+  const children = found.filter((f) => path.basename(path.dirname(f.path)) === 'subagents');
+  const parentPathOf = (f) => path.dirname(path.dirname(f.path)) + '.jsonl';
+  const rootPaths = new Set(roots.map((f) => f.path));
+  const selected = new Set(roots.slice(0, maxFiles).map((f) => f.path));
+  for (const f of children.slice(0, maxFiles)) {
+    if (Date.now() - f.mtimeMs < 300000 && rootPaths.has(parentPathOf(f))) selected.add(parentPathOf(f));
+  }
+  return [
+    ...roots.filter((f) => selected.has(f.path)),
+    ...children.filter((f) => selected.has(parentPathOf(f))).map((f) => ({
+      ...f, parentPath: parentPathOf(f), parent: path.basename(path.dirname(parentPathOf(f)))
+    }))
+  ];
+}
+
+function collectCodexSessions(rootDir, maxFiles) {
+  const files = collectRecentJsonl(rootDir, 4, Infinity).filter((f) => !f.parentPath);
+  const selected = new Map(files.slice(0, maxFiles).map((f) => [f.path, f]));
+  // Rollout filenames end with the same UUID Codex records in session_meta.
+  const byId = new Map(files.map((f) => [
+    path.basename(f.path).match(/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\.jsonl$/i)?.[1], f
+  ]));
+  for (const f of selected.values()) {
+    f.header = readCodexHeader(f.path);
+    const parentId = f.header.source?.subagent?.thread_spawn?.parent_thread_id;
+    const parent = parentId && byId.get(parentId);
+    if (parent && !selected.has(parent.path)) selected.set(parent.path, parent);
+  }
+  return [...selected.values()];
 }
 
 function classifyStandaloneMission(txt, action) {
@@ -338,6 +367,133 @@ function classifyStandaloneMission(txt, action) {
   return 'first_person';
 }
 
+// ── Human-readable session text: never leak local paths / folder slugs / hashes into the UI ──
+function humanizeSessionText(raw) {
+  let t = String(raw || '');
+  if (!t) return t;
+  if (/\b[a-z][-_\s]+users[-_\s]+\S/i.test(t) || /[a-z]:[\\/]+|\\\\[^\\]+\\|\/(?:home|Users|mnt)\//i.test(t)) return '';
+  t = t.replace(/(?:[A-Za-z]:)?[\\/](?:[^\\/\s"'`]+[\\/])+([^\\/\s"'`]*)/g, (_m, base) => base || '…');
+  t = t.replace(/\bc\s+users\s+\S+\b/gi, ' ');
+  t = t.replace(/\b(?=[0-9a-f]*\d)[0-9a-f]{6,}\b/gi, ' ');
+  t = t.replace(/\b(?:mcp\s+launch|launch)\b/gi, ' ');
+  t = t.replace(/\s{2,}/g, ' ').replace(/^[\s·:-]+|[\s·:-]+$/g, '');
+  if (/^[a-z0-9 ]+$/.test(t) && /\s/.test(t)) t = t.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+  return t;
+}
+function humanizeFilename(base) {
+  const s = String(base || '').trim();
+  if (!s) return '';
+  // Never mask ordinary source code / config filenames like flares.ts or app.js!
+  if (/\.(?:ts|tsx|js|mjs|cjs|jsx|py|css|scss|html|json|md|txt|yml|yaml|sql|sh|ps1|toml)$/i.test(s)) return s;
+  // Never leak raw render/project frame filenames like E08_shoes_f0000_b1.png or E03_g5_timestrip_sm.jpg into public UI!
+  if (/\.(?:png|jpe?g|webp|exr|tif|psd|mp4|mov|webm)$/i.test(s) || /^(?:E\d{2}[_\s-]|IMG_|DSC_|shot_|frame_)/i.test(s) || /_f\d{3,}|timestrip|신발컷|AI접지|플레어유/i.test(s)) {
+    if (/\.(?:mp4|mov|webm)$/i.test(s)) return '영상 시퀀스 검수';
+    if (/\.psd$/i.test(s)) return '레이어 톤 보정';
+    return '이미지 프레임 검수';
+  }
+  return s;
+}
+function summarizeToolDetail(toolName, rawArgs) {
+  const tn = String(toolName || '').trim();
+  const tnLow = tn.toLowerCase();
+  let obj = null;
+  if (rawArgs && typeof rawArgs === 'object') {
+    obj = rawArgs;
+  } else if (typeof rawArgs === 'string') {
+    const trimmed = rawArgs.trim();
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      obj = safeJson(trimmed, null);
+      if (!obj) {
+        // Truncated/malformed JSON string — never leak raw JSON to UI!
+        const cmdM = trimmed.match(/"(?:cmd|command)"\s*:\s*"([^"]{2,60})/);
+        if (cmdM) obj = { cmd: cmdM[1] };
+        else {
+          const pathM = trimmed.match(/"(?:file_path|path|Path)"\s*:\s*"([^"]{2,80})/);
+          if (pathM) obj = { path: pathM[1] };
+          else return '';
+        }
+      }
+    }
+  }
+  let out = '';
+  if (obj && typeof obj === 'object') {
+    const pickPath = obj.file_path || obj.path || obj.Path || obj.target_file || obj.absolute_path;
+    const pickCmd = obj.cmd || obj.command || obj.CommandLine;
+    const pickDesc = obj.description || obj.toolSummary || obj.query || obj.pattern || obj.title;
+    if (pickDesc) out = humanizeFilename(humanizeSessionText(String(pickDesc)));
+    else if (pickPath) out = humanizeFilename(path.win32.basename(String(pickPath).replace(/[\\/]+$/, '')));
+    else if (pickCmd) {
+      const firstLine = String(pickCmd).replace(/\s+/g, ' ').trim();
+      out = humanizeFilename(humanizeSessionText(firstLine).replace(/\b(?:E\d{2}_\S+|_f\d{3,}\S*|timestrip\S*|\S+\.(?:png|jpe?g|webp|exr|psd|mp4|mov))\b/gi, '이미지 프레임 검수'));
+    } else if (obj.chars || obj.cell_id || obj.session_id) {
+      out = /stdin|write/i.test(tnLow) ? '대화형 터미널 입력' : '세션 출력 대기';
+    }
+  } else if (typeof rawArgs === 'string') {
+    const trimmed = rawArgs.trim();
+    if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
+      out = humanizeSessionText(trimmed);
+    }
+  }
+  out = out.replace(/^[\s·:-]+|[\s·:-]+$/g, '').slice(0, 52);
+  if (!out || out.toLowerCase() === tnLow || /^[\{\[]/.test(out)) return '';
+  return out;
+}
+function friendlyToolLabel(toolName, isBusy) {
+  const tn = String(toolName || '').trim();
+  const low = tn.toLowerCase();
+  if (/write_stdin/.test(low)) return isBusy ? '터미널 입력 중' : '터미널 응답 확인';
+  if (/exec|bash|command|shell|terminal/.test(low)) return isBusy ? '터미널 실행 중' : '터미널 실행 완료';
+  if (/patch|edit|write|replace/.test(low)) return isBusy ? '코드 편집 중' : '코드 수정 완료';
+  if (/read|view|grep|glob|search|find|ls|web/.test(low)) return isBusy ? '코드·파일 탐색 중' : '탐색 완료';
+  if (/delegate|subagent|agent/.test(low)) return isBusy ? '서브에이전트 협업 중' : '서브에이전트 완료';
+  return isBusy ? `${tn} 실행 중` : `${tn} 완료`;
+}
+/** 'C--Users-KGM--t3-scratch-2026-12-10-foundry-god-c-users-kgm-a2bb4705' → 'Foundry God'; cwd basename preferred. */
+function projectLabel(slug, cwd) {
+  const src = cwd ? path.win32.basename(String(cwd).replace(/[\\/]+$/, '')) : String(slug || '');
+  const safe = src.replace(/[-_\s]+[a-z][-_\s]+users[-_\s]+.*$/i, '');
+  let t = safe.replace(/^--?/, '').replace(/[-_]+/g, ' ');
+  if (/^[a-z]\s+users\s+/i.test(t)) return '';
+  t = t.replace(/^[a-z]\s+users\s+\S+\s*/i, '').replace(/\b(?:t3|scratch|worktrees?|desktop|documents|projects?)\b/gi, ' ');
+  t = t.replace(/\b\d{4}\s\d{2}\s\d{2}\b/g, ' ');
+  t = humanizeSessionText(t);
+  if (/^[\d\s]*$/.test(t) || /^(?:no project|local cli|scratch|worktree)$/i.test(t)) return '';
+  return t.length >= 2 ? t.slice(0, 32) : '';
+}
+/** Usable user prompt text (skips slash-command / system-reminder wrappers and interruption markers). */
+function cleanUserPrompt(text) {
+  const clean = String(text || '').replace(/<[^>]{1,40}>[\s\S]*?<\/[^>]{1,40}>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (clean.length < 4 || clean.length >= 140) return '';
+  if (/^(?:<|\[Request interrupted|Caveat:)/.test(clean)) return '';
+  return humanizeSessionText(clean).slice(0, 42);
+}
+
+function opaqueId(kind, value) {
+  return kind + ':' + crypto.createHash('sha1').update(String(value)).digest('hex').slice(0, 16);
+}
+
+function workspaceKey(cwd, fallback) {
+  if (!cwd) return opaqueId('workspace', fallback);
+  let full = path.resolve(cwd);
+  try { full = fs.realpathSync.native(full); } catch {}
+  return opaqueId('workspace', process.platform === 'win32' ? full.toLowerCase() : full);
+}
+
+// Codex writes cwd and parent rollout ID in the header, outside the activity tail.
+function readCodexHeader(filePath) {
+  let fd;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    const buffer = Buffer.alloc(64 * 1024);
+    const bytes = fs.readSync(fd, buffer, 0, buffer.length, 0);
+    return safeJson(buffer.toString('utf8', 0, bytes).split('\n', 1)[0], null)?.payload || {};
+  } catch {
+    return {};
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
 function parseStandaloneSession(fileInfo, provider) {
   const tail = readFileTailUtf8(fileInfo.path, 28000);
   const lines = tail.split(/\r?\n/).filter((l) => l.trim().startsWith('{')).slice(-40);
@@ -345,11 +501,18 @@ function parseStandaloneSession(fileInfo, provider) {
   const ageSec = Math.max(0, Math.floor((nowMs - fileInfo.mtimeMs) / 1000));
   const imgPathRe = /[A-Za-z]:[\\\/][^"'<>|\r\n]+?\.(?:png|jpe?g|webp)/gi;
 
-  let title = fileInfo.parent.replace(/^--?/, '').replace(/[-_]+/g, ' ').slice(-32) || `${provider.toUpperCase()} 세션`;
+  const slugTitle = projectLabel(fileInfo.parent) || `${provider.toUpperCase()} 세션`;
+  let title = slugTitle;
+  let promptTitle = '';
+  const header = provider === 'codex' ? fileInfo.header || readCodexHeader(fileInfo.path) : {};
+  let cwdSeen = header.cwd || '';
+  let sessionId = header.id || '';
+  let contextPct = null;
   let action = 'thinking';
   let icon = '💭';
   let label = ageSec <= 25 ? '작업 중' : '최근 완료';
   let detail = '';
+  let toolFound = false;
   let phase = 'thinking';
   let inspectedImage = null;
   let stepId = `${fileInfo.mtimeMs}`;
@@ -358,7 +521,8 @@ function parseStandaloneSession(fileInfo, provider) {
     const obj = safeJson(lines[i], null);
     if (!obj) continue;
     const rawStr = lines[i];
-    if (!inspectedImage) {
+    // Only bind inspectedImage from the current/latest step (before older tool history) so switching to Python/shell clears stale images!
+    if (!inspectedImage && !toolFound) {
       const m = rawStr.match(imgPathRe);
       if (m) {
         for (const p of m) {
@@ -367,75 +531,102 @@ function parseStandaloneSession(fileInfo, provider) {
         }
       }
     }
+    if (!cwdSeen && typeof obj.cwd === 'string') cwdSeen = obj.cwd;
+    if (!sessionId && typeof obj.sessionId === 'string') sessionId = obj.sessionId;
+    if (contextPct === null && obj.type === 'event_msg' && obj.payload?.type === 'token_count') {
+      const usage = obj.payload.info;
+      const tokens = usage?.last_token_usage?.input_tokens;
+      const window = usage?.model_context_window;
+      if (Number.isFinite(tokens) && tokens >= 0 && Number.isFinite(window) && window > 0) {
+        contextPct = Math.min(100, Math.round(tokens / window * 100));
+      }
+    }
     // Extract Claude Code / Codex structured tool_use or message entries
     const content = obj.message?.content || obj.payload?.content || obj.content;
+    // Plain-string user prompts (most Claude Code user turns) were previously ignored → slug titles
+    if (typeof content === 'string' && (obj.type === 'user' || obj.message?.role === 'user')) {
+      const ct = cleanUserPrompt(content);
+      if (ct && !promptTitle) promptTitle = ct;
+    }
     if (Array.isArray(content)) {
       for (let j = content.length - 1; j >= 0; j--) {
         const blk = content[j];
         if (!blk || typeof blk !== 'object') continue;
-        if (blk.type === 'tool_use' && !detail) {
+        if (blk.type === 'tool_use' && !toolFound) {
+          toolFound = true;
           const tn = String(blk.name || 'tool');
           const inp = blk.input || {};
           stepId = String(blk.id || stepId);
           if (/bash|command|shell|exec/i.test(tn)) {
             action = 'terminal'; icon = '💻'; phase = 'tool_call';
-            label = ageSec <= 25 ? '터미널 실행 중' : '터미널 완료';
-            detail = String(inp.command || inp.cmd || tn).slice(0, 60);
+            label = friendlyToolLabel(tn, ageSec <= 25);
+            detail = summarizeToolDetail(tn, inp);
           } else if (/edit|write|patch/i.test(tn)) {
             action = 'coding'; icon = '✏️'; phase = 'coding';
-            label = ageSec <= 25 ? '코드 편집 중' : '코드 수정함';
-            detail = path.basename(String(inp.file_path || inp.path || tn));
+            label = friendlyToolLabel(tn, ageSec <= 25);
+            detail = summarizeToolDetail(tn, inp);
           } else if (/read|view|grep|glob|search|web/i.test(tn)) {
             action = 'search'; icon = '🔍'; phase = 'search';
-            label = ageSec <= 25 ? '파일·코드 탐색 중' : '탐색 완료';
-            detail = path.basename(String(inp.file_path || inp.pattern || inp.query || tn)).slice(0, 50);
+            label = friendlyToolLabel(tn, ageSec <= 25);
+            detail = summarizeToolDetail(tn, inp);
           } else {
             action = 'tool'; icon = '🔧'; phase = 'tool_call';
-            label = ageSec <= 25 ? `${tn} 실행 중` : `${tn} 완료`;
-            detail = String(inp.description || inp.prompt || tn).slice(0, 50);
+            label = friendlyToolLabel(tn, ageSec <= 25);
+            detail = summarizeToolDetail(tn, inp);
           }
-        } else if (blk.type === 'thinking' && !detail) {
+        } else if (blk.type === 'thinking' && !toolFound) {
+          toolFound = true;
           action = 'thinking'; icon = '💭'; phase = 'thinking';
           label = ageSec <= 25 ? '깊이 추론 중' : '추론 완료';
         } else if (blk.type === 'text' && obj.type === 'user' && blk.text) {
-          const clean = String(blk.text).replace(/\s+/g, ' ').trim();
-          if (clean.length >= 4 && clean.length < 140) title = clean.slice(0, 42);
+          const ct = cleanUserPrompt(blk.text);
+          if (ct && !promptTitle) promptTitle = ct;
         }
       }
-    } else if (typeof obj.payload?.name === 'string' && !detail) {
-      // Codex function_call format
+    } else if (typeof obj.payload?.name === 'string' && !toolFound) {
+      toolFound = true;
+      // Codex function_call format — parse JSON arguments into human-readable summary!
       const tn = obj.payload.name;
-      action = /shell|exec|cmd/i.test(tn) ? 'terminal' : 'tool';
-      icon = action === 'terminal' ? '💻' : '🔧';
-      phase = 'tool_call';
-      label = ageSec <= 25 ? `${tn} 실행 중` : `${tn} 완료`;
-      detail = String(obj.payload.arguments || tn).slice(0, 56);
+      action = /shell|exec|cmd|stdin/i.test(tn) ? 'terminal' : (/patch|edit|write/i.test(tn) ? 'coding' : 'tool');
+      icon = action === 'terminal' ? '💻' : (action === 'coding' ? '✏️' : '🔧');
+      phase = action === 'coding' ? 'coding' : 'tool_call';
+      label = friendlyToolLabel(tn, ageSec <= 25);
+      detail = summarizeToolDetail(tn, obj.payload.arguments);
     }
   }
 
-  return buildStandaloneAgent(fileInfo, provider, { title, action, icon, label, detail, phase, inspectedImage, stepId });
+  if (promptTitle) title = promptTitle;
+  else if (cwdSeen) title = projectLabel(fileInfo.parent, cwdSeen) || slugTitle;
+  const parentId = header.source?.subagent?.thread_spawn?.parent_thread_id;
+  return buildStandaloneAgent(fileInfo, provider, {
+    title, action, icon, label, detail, phase, inspectedImage, stepId, contextPct,
+    cwd: cwdSeen, sessionId: fileInfo.parentPath ? '' : sessionId,
+    nativeParentId: typeof parentId === 'string' ? parentId : null,
+    sourceParent: fileInfo.parentPath
+  });
 }
 
 function buildStandaloneAgent(fileInfo, provider, info) {
-  const { title, action, icon, label, detail, phase, inspectedImage, stepId } = info;
+  const { action, icon, label, phase, inspectedImage, stepId } = info;
+  const title = humanizeSessionText(info.title) || `${provider.toUpperCase()} 세션`;
+  const detail = humanizeSessionText(info.detail);
   const nowMs = Date.now();
   const ageSec = Math.max(0, Math.floor((nowMs - fileInfo.mtimeMs) / 1000));
   const isBusy = ageSec <= 25;
   const state = isBusy ? 'working' : (ageSec <= 300 ? 'celebrating' : (ageSec <= 3600 ? 'ready' : 'idle'));
-  const contextPct = Math.min(96, Math.max(14, Math.round(14 + Math.log2((fileInfo.size / 2048) + 2) * 11)));
+  const contextPct = info.contextPct ?? null;
   const mission = classifyStandaloneMission(`${title} ${label} ${detail}`, action);
-  const eta = isBusy ? {
-    remainingSec: 75,
-    elapsedSec: Math.max(10, ageSec),
-    finishAt: new Date(nowMs + 75000).toTimeString().slice(0, 5),
-    progressPct: Math.min(88, 25 + ageSec * 2),
-    label: `⏳ 약 1분 20초 남음 · ${new Date(nowMs + 75000).toTimeString().slice(0, 5)} 예정`
-  } : null;
 
   return {
-    id: `cli:${provider}:${crypto.createHash('sha1').update(fileInfo.path).digest('hex').slice(0, 12)}`,
+    id: opaqueId('cli:' + provider, fileInfo.path),
     title,
-    project: fileInfo.parent.slice(-24) || 'Local CLI',
+    project: projectLabel('', info.cwd) || projectLabel(fileInfo.parent),
+    projectId: workspaceKey(info.cwd, info.workspace || (provider === 'claude' ? fileInfo.parent : fileInfo.path)),
+    sourcePath: fileInfo.path,
+    sourceParent: info.sourceParent,
+    sessionId: info.sessionId,
+    nativeParentId: info.nativeParentId,
+    nativeAgentId: fileInfo.parentPath ? path.basename(fileInfo.path, '.jsonl').replace(/^agent-/, '') : '',
     provider,
     model: provider === 'claude' ? 'Claude Code CLI' : (provider === 'codex' ? 'Codex CLI' : 'Gemini CLI'),
     state,
@@ -452,7 +643,7 @@ function buildStandaloneAgent(fileInfo, provider, info) {
     contextStage: contextPct >= 80 ? 'overclock' : contextPct >= 55 ? 'heavy' : contextPct >= 30 ? 'warm' : 'fresh',
     mission,
     activity: { action, icon, label, detail },
-    eta,
+    eta: null,
     liveStepId: stepId,
     inspectedImage,
     updatedAt: new Date(fileInfo.mtimeMs).toISOString(),
@@ -475,7 +666,7 @@ function collectRecentGeminiSessions(rootDir, maxFiles = 5) {
       const full = path.join(chatsDir, f);
       try {
         const st = fs.statSync(full);
-        found.push({ path: full, mtimeMs: st.mtimeMs, size: st.size, parent: p.name.slice(0, 8) });
+        found.push({ path: full, mtimeMs: st.mtimeMs, size: st.size, workspace: path.join(rootDir, p.name) });
       } catch {}
     }
   }
@@ -516,63 +707,267 @@ function parseGeminiSession(fileInfo) {
     const args = tc.args || {};
     info.stepId = String(tc.id || messages[i].id || info.stepId);
     if (/shell|command|exec/i.test(tn)) {
-      Object.assign(info, { action: 'terminal', icon: '💻', phase: 'tool_call', label: busy ? '터미널 실행 중' : '터미널 완료', detail: String(args.command || tn).slice(0, 60) });
+      Object.assign(info, { action: 'terminal', icon: '💻', phase: 'tool_call', label: busy ? '터미널 실행 중' : '터미널 완료', detail: summarizeToolDetail(tn, args) });
     } else if (/edit|write|replace/i.test(tn)) {
-      Object.assign(info, { action: 'coding', icon: '✏️', phase: 'coding', label: busy ? '코드 편집 중' : '코드 수정함', detail: path.basename(String(args.file_path || args.path || tn)) });
+      Object.assign(info, { action: 'coding', icon: '✏️', phase: 'coding', label: busy ? '코드 편집 중' : '코드 수정함', detail: humanizeFilename(path.basename(String(args.file_path || args.path || tn))) });
     } else if (/read|glob|grep|search|ls|web/i.test(tn)) {
-      Object.assign(info, { action: 'search', icon: '🔍', phase: 'search', label: busy ? '파일·코드 탐색 중' : '탐색 완료', detail: path.basename(String(args.file_path || args.absolute_path || args.pattern || args.query || tn)).slice(0, 50) });
+      Object.assign(info, { action: 'search', icon: '🔍', phase: 'search', label: busy ? '파일·코드 탐색 중' : '탐색 완료', detail: humanizeFilename(path.basename(String(args.file_path || args.absolute_path || args.pattern || args.query || tn))).slice(0, 50) });
     } else {
-      Object.assign(info, { action: 'tool', icon: '🔧', phase: 'tool_call', label: busy ? `${tn} 실행 중` : `${tn} 완료`, detail: String(args.description || tn).slice(0, 50) });
+      Object.assign(info, { action: 'tool', icon: '🔧', phase: 'tool_call', label: busy ? `${tn} 실행 중` : `${tn} 완료`, detail: summarizeToolDetail(tn, args).slice(0, 50) });
     }
     const imgMatch = JSON.stringify(args).match(/[A-Za-z]:[\\\/][^"'<>|\r\n]+?\.(?:png|jpe?g|webp)/i);
     if (imgMatch) info.inspectedImage = registerLiveImage(imgMatch[0].replace(/\\\\/g, '\\'));
   }
-  return buildStandaloneAgent(fileInfo, 'gemini', info);
+  return buildStandaloneAgent(fileInfo, 'gemini', {
+    ...info, workspace: fileInfo.workspace, cwd: session?.cwd, sessionId: session?.sessionId
+  });
+}
+
+function readT3Sessions() {
+  const filename = path.join(os.homedir(), '.t3', 'userdata', 'statev2.sqlite');
+  if (!fs.existsSync(filename)) return { threads: [], relations: [] };
+  let db;
+  try {
+    const { DatabaseSync } = require('node:sqlite');
+    db = new DatabaseSync(filename, { readOnly: true });
+    const threads = db.prepare(`
+      SELECT t.thread_id AS id, t.title, t.default_provider AS provider, t.updated_at AS updatedAt,
+             t.project_id AS projectId, p.title AS projectTitle, p.workspace_root AS projectRoot,
+             p.has_custom_title AS customTitle, json_extract(t.payload_json, '$.worktreePath') AS worktree,
+             json_extract(t.payload_json, '$.lineage.parentThreadId') AS lineageParent,
+             json_extract(t.payload_json, '$.lineage.relationshipToParent') AS lineageKind,
+             CASE WHEN json_extract(v.payload_json, '$.nativeThreadRef.strength') = 'strong'
+               THEN json_extract(v.payload_json, '$.nativeThreadRef.nativeId') END AS nativeId,
+             json_extract(sess.payload_json, '$.cwd') AS cwd, r.status, r.requested_at AS requestedAt, r.completed_at AS completedAt
+      FROM orchestration_v2_projection_threads t
+      LEFT JOIN projection_projects p ON p.project_id = t.project_id AND p.deleted_at IS NULL
+      LEFT JOIN orchestration_v2_projection_provider_threads v ON v.provider_thread_id = t.active_provider_thread_id
+      LEFT JOIN orchestration_v2_projection_provider_sessions sess ON sess.provider_session_id = v.provider_session_id
+      LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = (
+        SELECT run_id FROM orchestration_v2_projection_runs WHERE thread_id = t.thread_id ORDER BY ordinal DESC LIMIT 1
+      )
+      WHERE t.deleted_at IS NULL AND t.archived_at IS NULL
+      ORDER BY t.updated_at DESC
+    `).all();
+    const relations = db.prepare(`
+      SELECT thread_id AS parentId, child_thread_id AS childId, subagent_id AS id, provider, status,
+             updated_at AS updatedAt, json_extract(payload_json, '$.title') AS title,
+             json_extract(payload_json, '$.nativeTaskRef.nativeId') AS nativeId
+      FROM orchestration_v2_projection_subagents
+      ORDER BY updated_at DESC
+    `).all();
+    return { threads, relations };
+  } catch {
+    // Older Node builds and installations without the T3 projections still use CLI logs.
+    return { threads: [], relations: [] };
+  } finally {
+    db?.close();
+  }
+}
+
+const BUSY_STATUSES = new Set(['queued', 'running', 'streaming', 'waiting', 'waiting_for_user']);
+
+function mergeSessions(logAgents, t3) {
+  const byPath = new Map(logAgents.map((a) => [a.sourcePath, a]));
+  const byNative = new Map(logAgents.filter((a) => a.sessionId).map((a) => [a.provider + ':' + a.sessionId, a]));
+  const byClaudeTask = new Map(logAgents.filter((a) => a.nativeAgentId)
+    .map((a) => [a.sourceParent + ':' + a.nativeAgentId, a]));
+  const threadMap = new Map(t3.threads.map((row) => [row.id, row]));
+  const parents = new Map();
+  for (const rel of t3.relations) {
+    if (rel.childId && !parents.has(rel.childId)) parents.set(rel.childId, rel);
+    if (!rel.childId && !rel.nativeId) continue;
+    if (!rel.childId || (rel.childId.startsWith('thread:subagent:') && !threadMap.has(rel.childId))) {
+      const id = rel.childId || rel.id;
+      if (!threadMap.has(id)) {
+        threadMap.set(id, { ...rel, id, nativeTaskId: rel.nativeId });
+        parents.set(id, rel);
+      }
+    }
+  }
+  for (const row of t3.threads) {
+    if (!parents.has(row.id) && row.lineageKind === 'subagent' && row.lineageParent) {
+      parents.set(row.id, { parentId: row.lineageParent });
+    }
+    if (row.id.startsWith('thread:subagent:')) row.nativeTaskId = row.id.slice('thread:subagent:'.length);
+  }
+
+  const merged = new Map();
+  const claimed = new Set();
+  function fromT3(row, visiting = new Set()) {
+    if (!row || visiting.has(row.id)) return null;
+    if (merged.has(row.id)) return merged.get(row.id);
+    visiting.add(row.id);
+    const rel = parents.get(row.id);
+    const parent = fromT3(threadMap.get(rel?.parentId), visiting);
+    const provider = normalizeProvider(row.provider);
+    const nativeLog = byNative.get(provider + ':' + row.nativeId)
+      || (provider === 'claude' && parent?.sourcePath && row.nativeTaskId
+        ? byClaudeTask.get(parent.sourcePath + ':' + row.nativeTaskId) : null);
+    const knownProject = row.projectRoot && !/^no project$/i.test(row.projectTitle || '');
+    const cwd = knownProject ? row.projectRoot : row.worktree || row.cwd;
+    const title = humanizeSessionText(row.title) || nativeLog?.title || projectLabel('', cwd);
+    const mtimeMs = Date.parse(rel?.updatedAt || row.updatedAt) || Date.now();
+    const a = nativeLog || buildStandaloneAgent({ path: row.id, mtimeMs }, provider, {
+      cwd, title, phase: 'thinking', action: 'thinking', icon: '💭', stepId: String(mtimeMs)
+    });
+    if (nativeLog) claimed.add(nativeLog.id);
+    const status = rel?.status || row.status || (a.isBusy ? 'running' : 'idle');
+    const isBusy = BUSY_STATUSES.has(status);
+    const runDoneMs = Date.parse(row.completedAt || rel?.updatedAt || row.requestedAt || row.updatedAt) || mtimeMs;
+    const runAgeSec = Math.max(0, Math.floor((Date.now() - runDoneMs) / 1000));
+    const mergedUpdatedMs = Math.max(mtimeMs, Date.parse(a.updatedAt) || 0);
+    const mergedAgeSec = Math.max(0, Math.floor((Date.now() - mergedUpdatedMs) / 1000));
+    // Anchor error expiry strictly to the failed run's completed_at timestamp (runAgeSec), NOT thread metadata or later CLI touch!
+    const isRecentError = status === 'failed' && runAgeSec <= 600;
+    const label = isBusy ? '작업 중' : isRecentError ? '실행 오류' : status === 'failed' ? '이전 실행 실패' : status === 'completed' ? '완료' : '대기 중';
+    const project = parent?.project || (row.customTitle ? humanizeSessionText(row.projectTitle) : '')
+      || projectLabel('', cwd) || a.project;
+    const projectId = parent?.projectId || (cwd ? workspaceKey(cwd) : a.projectId);
+    const result = {
+      ...a, title: title || a.title, project, projectId, isBusy, runStatus: status,
+      sessionStatus: isBusy ? 'running' : 'ready',
+      isSubagent: Boolean(rel), parentThreadId: parent?.id || null,
+      state: isRecentError ? 'error' : isBusy ? 'working' : (status === 'completed' && mergedAgeSec <= 300) ? 'celebrating' : 'ready',
+      activity: { ...a.activity, label: isRecentError ? '실행 오류' : status === 'failed' ? '이전 실행 실패' : (nativeLog && nativeLog.isBusy === isBusy ? a.activity.label : label), detail: summarizeToolDetail(a.activity?.action, a.activity?.detail) },
+      updatedAt: new Date(mergedUpdatedMs).toISOString(),
+      ageSec: mergedAgeSec
+    };
+    merged.set(row.id, result);
+    return result;
+  }
+  for (const row of threadMap.values()) {
+    if (sourceToggles[normalizeProvider(row.provider)]) fromT3(row);
+  }
+  const t3ByLogId = new Map([...merged.values()].map((a) => [a.id, a]));
+  const lookupParent = (a) => {
+    const parent = byPath.get(a.sourceParent) || byNative.get(a.provider + ':' + a.nativeParentId);
+    return parent && (t3ByLogId.get(parent.id) || parent);
+  };
+  const all = new Map(t3ByLogId);
+  for (const a of logAgents) {
+    if (claimed.has(a.id)) continue;
+    const parent = lookupParent(a);
+    a.isSubagent = Boolean(a.sourceParent || a.nativeParentId);
+    a.parentThreadId = parent?.id || null;
+    all.set(a.id, a);
+  }
+  for (const a of all.values()) {
+    const visited = new Set([a.id]);
+    let root = a;
+    while (root.parentThreadId && all.has(root.parentThreadId) && !visited.has(root.parentThreadId)) {
+      visited.add(root.parentThreadId);
+      root = all.get(root.parentThreadId);
+    }
+    a.project = root.project;
+    a.projectId = root.projectId;
+  }
+  const visible = [...all.values()].filter((a) => sourceToggles[a.provider]);
+  const priority = (a, b) => Number(b.isBusy) - Number(a.isBusy) || a.ageSec - b.ageSec;
+  const activeProjectIds = new Set(visible.filter((a) => a.isBusy).map((a) => a.projectId));
+  const rootCandidates = visible.filter((a) => !a.isSubagent)
+    .sort((a, b) => Number(activeProjectIds.has(b.projectId)) - Number(activeProjectIds.has(a.projectId)) || priority(a, b));
+  // First guarantee ALL active/busy sessions AND their full ancestor chains are always retained!
+  const visibleById = new Map(visible.map((a) => [a.id, a]));
+  const protectedIds = new Set();
+  for (const a of visible) {
+    if (!a.isBusy) continue;
+    let cur = a;
+    while (cur && !protectedIds.has(cur.id)) {
+      protectedIds.add(cur.id);
+      cur = cur.parentThreadId ? visibleById.get(cur.parentThreadId) : null;
+    }
+  }
+  // Deduplicate project IDs BEFORE slicing to 8 so fewer than 8 projects NEVER lose an errored project!
+  const projectIds = new Set([...new Set([...activeProjectIds, ...rootCandidates.map((a) => a.projectId)])].slice(0, 8));
+  for (const id of protectedIds) {
+    const a = visibleById.get(id);
+    if (a?.projectId) projectIds.add(a.projectId);
+  }
+  // Keep at most 4 recent root sessions per project (always keeping protected active roots!)
+  const rootPerProj = new Map();
+  const roots = [];
+  for (const a of rootCandidates) {
+    if (!projectIds.has(a.projectId)) continue;
+    const cnt = rootPerProj.get(a.projectId) || 0;
+    if (protectedIds.has(a.id) || cnt < 4) {
+      roots.push(a);
+      rootPerProj.set(a.projectId, cnt + 1);
+    }
+  }
+  const included = new Set(roots.map((a) => a.id));
+  // Include protected active chains + recent (<= 15 min) subagents, max 6 non-busy per project
+  const pending = visible.filter((a) => a.isSubagent && (protectedIds.has(a.id) || a.ageSec <= 900)).sort(priority);
+  const children = [];
+  const subPerProj = new Map();
+  for (let previous = -1; previous !== included.size;) {
+    previous = included.size;
+    for (const a of pending) {
+      if (!included.has(a.id) && included.has(a.parentThreadId)) {
+        const sc = subPerProj.get(a.projectId) || 0;
+        if (!protectedIds.has(a.id) && sc >= 6) continue;
+        included.add(a.id);
+        children.push(a);
+        subPerProj.set(a.projectId, sc + 1);
+      }
+    }
+  }
+  const counts = new Map();
+  for (const a of children) if (a.isBusy) counts.set(a.parentThreadId, (counts.get(a.parentThreadId) || 0) + 1);
+  const publicAgent = ({ sourcePath, sourceParent, sessionId, nativeParentId, nativeAgentId, ...a }) => ({
+    ...a, project: a.project || ('프로젝트 ' + a.projectId.slice(-4).toUpperCase()),
+    activeSubagentCount: counts.get(a.id) || 0
+  });
+  return { agents: roots.map(publicAgent), subagents: children.sort(priority).map(publicAgent) };
 }
 
 function queryStandaloneLocalCliState() {
   const claudeFiles = sourceToggles.claude ? collectRecentJsonl(SOURCE_ROOTS.claude, 3, 6) : [];
-  const codexFiles = sourceToggles.codex ? collectRecentJsonl(SOURCE_ROOTS.codex, 4, 5) : [];
+  const codexFiles = sourceToggles.codex ? collectCodexSessions(SOURCE_ROOTS.codex, 5) : [];
   const geminiFiles = sourceToggles.gemini ? collectRecentGeminiSessions(SOURCE_ROOTS.gemini, 5) : [];
   const agents = [];
   for (const f of claudeFiles) agents.push(parseStandaloneSession(f, 'claude'));
   for (const f of codexFiles) agents.push(parseStandaloneSession(f, 'codex'));
   for (const f of geminiFiles) agents.push(parseGeminiSession(f));
 
-  // Sort busy first, then most recently updated
-  agents.sort((a, b) => (Number(b.isBusy) - Number(a.isBusy)) || (a.ageSec - b.ageSec));
-  const officeAgents = agents.slice(0, 10);
+  const { agents: parents, subagents } = mergeSessions(agents, readT3Sessions());
+  const officeAgents = [...parents, ...subagents];
   const workingCount = officeAgents.filter((a) => a.isBusy).length;
   const readyCount = officeAgents.filter((a) => !a.isBusy).length;
-  const maxCtx = officeAgents.reduce((m, a) => Math.max(m, a.contextPct || 15), 20);
-  const feed = officeAgents.slice(0, 12).map((a) => ({
-    id: `${a.id}:${a.liveStepId}`,
-    threadId: a.id,
-    threadTitle: a.title,
-    provider: a.provider,
-    project: a.project,
-    icon: a.activity.icon,
-    label: a.activity.label,
-    detail: a.activity.detail,
-    status: a.isBusy ? 'running' : 'completed',
-    updatedAt: a.updatedAt
-  }));
+  const contexts = officeAgents.map((a) => a.contextPct).filter(Number.isFinite);
+  const maxCtx = contexts.length ? Math.max(...contexts) : null;
+  const feed = [...officeAgents]
+    .sort((a, b) => a.ageSec - b.ageSec)
+    .filter((a) => a.isBusy || a.activity?.detail || a.ageSec <= 3600)
+    .slice(0, 12)
+    .map((a) => {
+      const cleanDet = summarizeToolDetail(a.activity?.action, a.activity?.detail);
+      const lbl = a.activity?.label || (a.isBusy ? '작업 중' : '대기 중');
+      return {
+        id: `${a.id}:${a.liveStepId}`,
+        threadId: a.id,
+        threadTitle: a.title,
+        provider: a.provider,
+        project: a.project,
+        icon: a.activity.icon,
+        label: lbl,
+        detail: cleanDet && cleanDet !== lbl ? cleanDet : '',
+        status: a.isBusy ? 'running' : (a.state === 'error' || a.runStatus === 'failed') ? 'failed' : 'completed',
+        updatedAt: a.updatedAt
+      };
+    });
 
-  const providerTotals = {
-    claude: claudeFiles.length,
-    codex: codexFiles.length,
-    gemini: geminiFiles.length
-  };
-  const fakeThreads = officeAgents.map((a) => ({ project_id: a.project, title: `${a.title} ${a.activity.detail}`, default_provider: a.provider }));
-  const fakeProjects = new Map(officeAgents.map((a) => [a.project, { title: a.project }]));
+  const providerTotals = Object.fromEntries(SOURCE_KEYS.map((key) => [key, officeAgents.filter((a) => a.provider === key).length]));
+  const fakeThreads = officeAgents.map((a) => ({ project_id: a.projectId, title: `${a.title} ${a.activity.detail}`, default_provider: a.provider }));
+  const fakeProjects = new Map(officeAgents.map((a) => [a.projectId, { title: a.project }]));
 
   return {
     ok: true,
     mode: 'standalone_cli',
     sources: describeSources(),
     timestamp: new Date().toISOString(),
-    agents: officeAgents,
-    subagents: [],
+    agents: parents,
+    subagents,
     feed,
     worldStatus: {
       weather: workingCount > 0 ? 'rebuilding' : 'sunny',
@@ -591,11 +986,12 @@ function queryStandaloneLocalCliState() {
     },
     summary: {
       totalThreads: officeAgents.length,
+      projects: fakeProjects.size,
       todayRuns: officeAgents.length,
       working: workingCount,
       waiting: 0,
       ready: readyCount,
-      activeSubagents: 0,
+      activeSubagents: subagents.filter((a) => a.isBusy).length,
       byProvider: providerTotals,
       workingByProvider: {
         claude: officeAgents.filter((a) => a.provider === 'claude' && a.isBusy).length,
