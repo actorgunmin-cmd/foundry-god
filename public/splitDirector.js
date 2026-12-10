@@ -42,7 +42,7 @@ function getProvColor(agent) {
 }
 
 // Never leak local paths / session slugs into HUD text:
-//   'P="C:/Users/KGM/.t3/scratch/x/app.js"' → 'P="app.js"', 'foundry god c users kgm a2bb4705' → 'Foundry God'
+//   'P="C:/Users/demo/.workspace/x/app.js"' → 'P="app.js"', 'foundry god c users demo a2bb4705' → 'Foundry God'
 function humanizeSessionText(raw) {
   let s = String(raw || '');
   if (!s) return s;

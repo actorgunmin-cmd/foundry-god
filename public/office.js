@@ -41,9 +41,9 @@ const LOUNGE_SPOTS = [
   { col: 31, row: 9,  dir: 'up',    seated: true,  tag: 'sofa' },
   { col: 32, row: 9,  dir: 'up',    seated: true,  tag: 'sofa' },
   { col: 28, row: 10, dir: 'up',    seated: false, tag: 'arcade' },
-  { col: 35, row: 9,  dir: 'right', seated: false, tag: 'cafe' },
+  { col: 33, row: 8,  dir: 'left',  seated: false, tag: 'cafe' },
   { col: 29, row: 7,  dir: 'right', seated: false, tag: 'chat' },
-  { col: 36, row: 6,  dir: 'left',  seated: false, tag: 'chat' },
+  { col: 30, row: 11, dir: 'up',    seated: false, tag: 'chat' },
   // Huge Central Blackwell Plaza walking & hangout spots (strictly clear of fans, oven, core & doorway wall!)
   { col: 6,  row: 12, dir: 'down',  seated: false, tag: 'plaza' },
   { col: 17, row: 11, dir: 'down',  seated: false, tag: 'reactor' },
@@ -2141,6 +2141,9 @@ export class PixelOfficeEngine {
       ctx.font = 'bold 6px "Pretendard", "JetBrains Mono", sans-serif';
       const tw = Math.ceil(ctx.measureText(text).width);
       const bx = Math.round(x - 4), by = Math.round(y - 7.5), bw = tw + 10, bh = 11;
+      // Never draw half-clipped room labels on the right edge in 3:4 portrait hero framing!
+      const visR = this.view?.visibleRight || WORLD_W;
+      if (bx + bw > visR - 4) { ctx.restore(); return; }
       drawHudChip(ctx, bx, by, bw, bh, text, { corner: 3, color, font: 'bold 6px Pretendard, sans-serif', shadow: false });
       this._zoneLabelBoxes.push({ x: bx - 2, y: by - 2, w: bw + 4, h: bh + 4 });
       ctx.restore();
@@ -2638,11 +2641,11 @@ export class PixelOfficeEngine {
         const bx = Math.max(minLeft, Math.min(maxRight, Math.round(x + ox)));
         const by = Math.max(6, Math.min(WORLD_H - h - 14, Math.round(y + oy)));
         const cand = { x: bx, y: by, w, h };
-        if (!hitsAny(cand)) { placed.push(cand); return cand; }
+        if (!hitsAny(cand)) { placed.push({ x: bx - 2, y: by - 2, w: w + 4, h: h + 4 }); return cand; }
       }
       if (allowDrop) return null;
       const fallback = { x: Math.max(minLeft, Math.min(maxRight, Math.round(x))), y: Math.max(6, Math.round(y)), w, h };
-      placed.push(fallback);
+      placed.push({ x: fallback.x - 2, y: fallback.y - 2, w: w + 4, h: h + 4 });
       return fallback;
     };
 
